@@ -14,6 +14,10 @@ const REGUA_RENOVACAO = [[90, 100], [80, 80], [70, 60], [60, 40]]; // % ≥ limi
 const REGUA_NRR = [[150, 200], [130, 150], [120, 100], [110, 80], [105, 60], [100, 40]]; // abaixo de 100% = 0
 const MAXIMOS = { hs: 100, renovacao: 100, vendas: 200, nrr: 200 };
 const PILARES_RK = ['hs', 'renovacao', 'vendas', 'nrr'];
+// Trimestre (diretoria, 26/10/26): a matriz vale a partir de outubro/26 e o prêmio trimestral exige no mínimo 800 pontos
+// somados nos meses do trimestre.
+const MIN_PREMIO_TRI = 800;
+const INICIO_VIGENCIA = '2026-10';
 const ROTULO = { hs: 'Health Score', renovacao: 'Renovação', vendas: 'Vendas', nrr: 'NRR' };
 // Elegibilidade (André, 26/11/26): só entra no Ranking — e só começa a contar pontos — quem tem o mínimo de clientes do cargo:
 //   Social Media e Gestor de Tráfego = 10 · RP Manager e Videomaker = 5.
@@ -79,4 +83,4 @@ function pilaresRanking({ hsBase, hsInsuficiente, vendas, card }) {
   return { rk: p, total };
 }
 
-module.exports = { MIN_CLIENTES, MIN_CLIENTES_CARGO, minClientes, elegivel, proxima, REGUA_RENOVACAO, REGUA_NRR, MAXIMOS, PILARES_RK, ROTULO, pontosRenovacao, pontosNrr, cardsPorMes, pilaresRanking, norm };
+module.exports = { MIN_PREMIO_TRI, INICIO_VIGENCIA, MIN_CLIENTES, MIN_CLIENTES_CARGO, minClientes, elegivel, proxima, REGUA_RENOVACAO, REGUA_NRR, MAXIMOS, PILARES_RK, ROTULO, pontosRenovacao, pontosNrr, cardsPorMes, pilaresRanking, norm };

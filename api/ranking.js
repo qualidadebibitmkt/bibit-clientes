@@ -19,6 +19,7 @@
 //
 // GET /api/ranking                 → ranking de hoje (ao vivo) + variação do Health Score vs. 7 dias + meses disponíveis
 // GET /api/ranking?mes=AAAA-MM     → ranking consolidado do mês
+// GET /api/ranking?tri=AAAA-TN   → trimestre acumulado: soma dos pontos de cada mês do trimestre (André, 02/12/26)
 // GET /api/ranking?snap=1          → só garante a foto do dia (pra tarefa agendada)
 
 const data = require('./data');
@@ -218,6 +219,51 @@ async function consolidarMes(mes, mapaVendas, cards) {
   return { mes, dias: fotos.length, primeiroDia: fotos[0] ? fotos[0].dia : null, ultimoDia: fotos.length ? fotos[fotos.length - 1].dia : null, pessoas: ordenar(pessoas) };
 }
 
+// Trimestre acumulado (André, 02/12/26): soma dos pontos que a pessoa fez em cada mês do trimestre — é a conta do prêmio
+// trimestral (mínimo de RR.MIN_PREMIO_TRI pontos). Cada mês entra como aparece no ranking do mês (Health Score = média dos
+// dias; Renovação, Vendas e NRR = números do mês); mês em que a pessoa ficou fora do ranking (abaixo do mínimo de clientes
+// ou sem pilares) soma 0. Só contam meses a partir da vigência da matriz (out/26) e até o mês corrente (parcial).
+const triDe = (mes) => { const [y, m] = mes.split('-').map(Number); return `${y}-T${Math.ceil(m / 3)}`; };
+function mesesDoTri(tri) {
+  const [y, t] = tri.split('-T').map(Number);
+  return [0, 1, 2].map((i) => `${y}-${String((t - 1) * 3 + 1 + i).padStart(2, '0')}`);
+}
+async function consolidarTrimestre(tri, mapaVendas, cards) {
+  const atual = diaBR(Date.now()).slice(0, 7);
+  const todos = mesesDoTri(tri);
+  const meses = todos.filter((m) => m >= RR.INICIO_VIGENCIA && m <= atual);
+  const rs = await Promise.all(meses.map((m) => consolidarMes(m, mapaVendas, cards)));
+  const acc = new Map();
+  rs.forEach((r) => {
+    for (const p of r.pessoas) {
+      const ch = chave(p);
+      if (!acc.has(ch)) acc.set(ch, { meses: {} });
+      const a = acc.get(ch); a.id = p.id; a.nome = p.nome; a.papeis = p.papeis; if (p.pessoa) a.pessoa = p.pessoa; // identidade = a do mês mais recente
+      a.meses[r.mes] = p;
+    }
+  });
+  const pessoas = [...acc.values()].map((a) => {
+    const porMes = meses.map((m) => {
+      const p = a.meses[m];
+      if (!p) return { mes: m, score: null, posicao: null, presente: false };
+      return { mes: m, presente: true, score: p.score, posicao: p.posicao, base: p.base, elegivel: p.elegivel !== false, insuficiente: !!p.insuficiente, clientes: p.clientes, minClientes: p.minClientes, dias: p.dias || 0, diasFora: p.diasFora || 0,
+        rk: Object.fromEntries(RR.PILARES_RK.map((k) => [k, p.rk && p.rk[k] ? { pts: p.rk[k].pts, pct: p.rk[k].pct ?? null, faixa: p.rk[k].faixa || null } : null])) };
+    });
+    const contam = porMes.filter((x) => x.score != null);
+    const total = contam.reduce((s, x) => s + x.score, 0);
+    const rk = Object.fromEntries(RR.PILARES_RK.map((k) => [k, { pts: contam.reduce((s, x) => s + ((x.rk[k] && x.rk[k].pts) || 0), 0), max: RR.MAXIMOS[k] * meses.length }]));
+    const bases = contam.map((x) => x.base).filter((v) => v != null);
+    const sats = contam.map((x) => a.meses[x.mes].pilares && a.meses[x.mes].pilares.satisfacao && a.meses[x.mes].pilares.satisfacao.nota).filter((v) => v != null);
+    const base = bases.length ? round0(media(bases)) : null;
+    const semPontos = !contam.length;
+    return { id: a.id, nome: a.nome, papeis: a.papeis, pessoa: a.pessoa || null, score: semPontos ? null : total, base, flag: base == null ? null : hs.flagDoScore(base), elegivel: !semPontos, insuficiente: false,
+      pilares: { satisfacao: { nota: sats.length ? round0(media(sats)) : null } }, rk, meses: porMes, mesesContados: contam.length,
+      premio: { min: RR.MIN_PREMIO_TRI, atingiu: !semPontos && total >= RR.MIN_PREMIO_TRI, falta: semPontos ? RR.MIN_PREMIO_TRI : Math.max(0, RR.MIN_PREMIO_TRI - total) } };
+  });
+  return { tri, mesesTri: todos, mesesContados: meses, mesAtual: atual, fechado: todos[2] < atual, maxPontos: 600 * meses.length, minPremio: RR.MIN_PREMIO_TRI,
+    dias: rs.reduce((s, r) => s + (r.dias || 0), 0), pessoas: ordenar(pessoas) };
+}
+
 const REGRAS = {
   pilaresRanking: RR.PILARES_RK.map((k) => ({ k, rotulo: RR.ROTULO[k], max: RR.MAXIMOS[k] })),
   pilares: PILARES.map((k) => ({ k, rotulo: LBL[k], peso: PESOS[k], meta: META[k] })), // pilares do Health Score compilado
@@ -234,6 +280,7 @@ const REGRAS = {
     ['Vendas', 'Cross Sell + Up Sell RECEBIDO no mês pela pessoa (Closer; sem Closer, o Responsável; dividido quando há mais de um): R$ 100–1 mil = 20 · 1–3 mil = 40 · 3–5 mil = 60 · 5–10 mil = 80 · 10–20 mil = 100 · acima de 20 mil = 200.'],
     ['NRR', 'NRR individual do mês (receita da carteira no mês ÷ receita no início do mês, com cross sell, upsell, downsell e churn): abaixo de 100% = 0 · 100–104,99% = 40 · 105–109,99% = 60 · 110–119,99% = 80 · 120–129,99% = 100 · 130–149,99% = 150 · 150% ou mais = 200.'],
     ['Posição', 'Maior total de pontos; empate decide pela maior Satisfação, depois pelo maior Health Score.'],
+    ['Trimestre', 'O trimestre acumulado soma os pontos que a pessoa fez em cada mês do trimestre (cada mês vale até 600). O prêmio trimestral exige no mínimo 800 pontos somados no trimestre. Mês em que a pessoa ficou fora do ranking (abaixo do mínimo de clientes do cargo) soma 0. A matriz vale desde outubro/26; o mês corrente entra parcial e muda até o último dia.'],
     ['Mês', 'No mês, o Health Score é a média do placar de cada dia; Renovação, Vendas e NRR são os números do mês. O mês corrente é parcial até o último dia.'],
   ],
 };
@@ -243,6 +290,12 @@ module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 's-maxage=60, stale-while-revalidate=300');
   const q = req.query || {};
   try {
+    if (q.tri && /^\d{4}-T[1-4]$/.test(q.tri)) {
+      const [mapa, cardsRaw] = await Promise.all([data.vendasMapa().catch(() => null), data.rankingCards().catch(() => null)]);
+      const r = await consolidarTrimestre(q.tri, mapa, cardsRaw ? RR.cardsPorMes(cardsRaw) : null);
+      res.status(200).json({ generatedAt: Date.now(), tipo: 'tri', ...r, cardsDisponivel: !!cardsRaw, vendasDisponivel: !!mapa, meses: await mesesDisponiveis(), regras: REGRAS });
+      return;
+    }
     if (q.mes && /^\d{4}-\d{2}$/.test(q.mes)) {
       const [mapa, cardsRaw] = await Promise.all([data.vendasMapa().catch(() => null), data.rankingCards().catch(() => null)]);
       const r = await consolidarMes(q.mes, mapa, cardsRaw ? RR.cardsPorMes(cardsRaw) : null);
@@ -289,5 +342,7 @@ module.exports = async (req, res) => {
 
 module.exports.calcular = calcular;
 module.exports.consolidarMes = consolidarMes;
+module.exports.consolidarTrimestre = consolidarTrimestre;
+module.exports.triDe = triDe;
 module.exports.ordenar = ordenar;
 module.exports.somar = somar;

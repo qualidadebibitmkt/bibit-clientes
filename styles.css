@@ -1803,3 +1803,17 @@ body::before {
 .pl-pareto-corte.pl-pareto-ok { color: var(--creme-45); }
 .pl-pareto-corte.pl-pareto-ok::before, .pl-pareto-corte.pl-pareto-ok::after { background: rgba(243,236,218,0.18); }
 @media (max-width: 900px) { .pl-bar { grid-template-columns: 110px 1fr 60px 90px 90px; } .pl-kpis { grid-template-columns: repeat(2, 1fr); } }
+
+/* Ranking — trimestre acumulado (02/12/26): chip no período, colunas por mês e barra até o mínimo do prêmio (800) */
+.rk-chip-sep { width: 1px; align-self: stretch; background: var(--linha); margin: 2px 4px; }
+.rk-tri-premio { min-width: 150px; padding: 8px 12px; }
+.rk-tri-bar { display: block; height: 8px; border-radius: 5px; background: rgba(243,236,218,0.10); overflow: hidden; margin-bottom: 4px; }
+.rk-tri-bar span { display: block; height: 100%; background: var(--ambar); border-radius: 5px; }
+.rk-tri-bar span.ok { background: var(--flag-green); }
+.rk-tri-premio small { font-size: 11px; white-space: nowrap; }
+.rk-tri-premio small.g { color: var(--flag-green); }
+.rk-tri-det { margin-bottom: 8px; }
+.rk-tri-soma td { border-top: 1px solid var(--creme-45); }
+.rk-tri-aviso { margin: -8px 0 16px; }
+.pl-meta-n small, .hs-termo-pn small { font-family: var(--ui); font-size: 13px; font-weight: 500; }
+.rk-tri-det th, .rk-tri-det th.r { color: var(--creme-45); }

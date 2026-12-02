@@ -20,6 +20,12 @@
     return `<span class="${c} has-foto" title="${esc(p.name)}"${p.color ? ` style="background:${esc(p.color)}"` : ''}><img src="${esc(p.foto)}" alt="${esc(p.name)}" loading="lazy" onerror="this.parentNode.textContent='${esc(p.initials || '')}'" /></span>`;
   };
   const primeiro = (n) => String(n || '').split(' ')[0];
+  // trimestre acumulado (André, 02/12/26): período "tri:AAAA-TN" — soma dos pontos de cada mês do trimestre (prêmio: mínimo 800)
+  const INICIO_VIGENCIA = '2026-10'; // a matriz de pontos vale desde outubro/26
+  const ehTri = (per) => String(per).startsWith('tri:');
+  const triDe = (m) => { const [y, mm] = m.split('-').map(Number); return `${y}-T${Math.ceil(mm / 3)}`; };
+  const triLbl = (t) => { const [y, n] = t.split('-T'); return `${n}º tri/${y.slice(2)}`; };
+  const triLongo = (t) => { const [y, n] = t.split('-T'); return `${n}º trimestre de ${y}`; };
 
   const st = { periodo: 'hoje', data: {}, loading: false, erro: null, aberto: null, ctx: null };
   let rootEl = null;
@@ -27,7 +33,7 @@
   async function load(periodo) {
     st.loading = true; st.erro = null; paint();
     try {
-      const r = await fetch('/api/ranking' + (periodo !== 'hoje' ? '?mes=' + periodo : ''), { cache: 'no-store' });
+      const r = await fetch('/api/ranking' + (periodo === 'hoje' ? '' : ehTri(periodo) ? '?tri=' + periodo.slice(4) : '?mes=' + periodo), { cache: 'no-store' });
       const j = await r.json();
       if (!r.ok || j.error) throw new Error(j.message || j.error || r.status);
       st.data[periodo] = j;
@@ -137,13 +143,17 @@
     const ma = mesAtual();
     const chips = [`<button class="hs-chip pl-chip${hoje ? ' is-on' : ''}" data-per="hoje">hoje</button>`]
       .concat([...new Set([ma, ...meses])].sort().reverse().map((m) => `<button class="hs-chip pl-chip${st.periodo === m ? ' is-on' : ''}" data-per="${m}">${mesLbl(m)}${m === ma ? '<i>parcial</i>' : ''}</button>`)).join('');
-    const filtros = `<div class="pl-filtros"><span class="balcao-l">período</span><div class="chips">${chips}</div></div>`;
+    const listaMeses = [...new Set([ma, ...meses])].filter((m) => m >= INICIO_VIGENCIA);
+    const triAtual = triDe(ma);
+    const chipsTri = [...new Set(listaMeses.map(triDe))].sort().reverse().map((t) => `<button class="hs-chip pl-chip rk-chip-tri${st.periodo === 'tri:' + t ? ' is-on' : ''}" data-per="tri:${t}" title="soma dos pontos de cada mês do trimestre — o prêmio trimestral exige no mínimo 800">${triLbl(t)} acumulado${t === triAtual ? '<i>parcial</i>' : ''}</button>`).join('');
+    const filtros = `<div class="pl-filtros"><span class="balcao-l">período</span><div class="chips">${chips}${chipsTri ? `<span class="rk-chip-sep" aria-hidden="true"></span>${chipsTri}` : ''}</div></div>`;
 
     if (!d) {
       el.innerHTML = `<div class="pl-head rk-head">${filtros}</div><div class="hs-termo pl-termo rk-termo rk-placar"><div class="hs-termo-media"><span class="hs-big na rk-placar-n">…</span><span class="hs-termo-l">ranking<br><span>${st.erro ? 'não carregou: ' + esc(st.erro) : 'calculando o placar da Operação…'}</span></span></div></div>`;
       bind(el); return;
     }
 
+    if (ehTri(st.periodo)) { paintTri(el, d, filtros); return; }
     const pessoas = d.pessoas || [];
     for (const p of pessoas) if (p.cardsDisponivel === false && p.rk) { p.rk.renovacao.semCards = true; p.rk.nrr.semCards = true; }
     // fotos: o mês vem das fotos diárias, que até 26/10/26 não guardavam a foto da pessoa — completa com a do "hoje"
@@ -200,6 +210,75 @@
       ${pessoas.length ? `<div class="hs-table-wrap"><table class="hs-table rk-table"><thead>${th}</thead><tbody>${pessoas.map(linha).join('')}</tbody></table></div>` : `<div class="fn-empty">${hoje ? 'Ninguém com dado.' : 'Sem placar registrado neste mês ainda — o placar do dia é registrado quando o painel é aberto.'}</div>`}
 
       <div class="hs-regras pl-regras rk-regras">${(R.texto || []).map((t) => (Array.isArray(t) ? `<div><b>${esc(t[0])}</b> ${esc(t[1])}</div>` : `<div>${esc(t)}</div>`)).join('')}<div><b>Fora do ranking</b> quem saiu da Bibit, a Web Designer (decisão de 23/10/26 — segue nas abas Colaborador e pilares) e o Will, Head/Estrategista (decisão de 26/10/26). Quem não está em nenhum card (campo Equipe/áreas) nem tem tarefa no ClickUp não aparece — ex.: o Audiovisual dos cards precisa apontar pro responsável atual.</div></div>`;
+    bind(el);
+  }
+
+  // ── trimestre acumulado ─────────────────────────────────────────────────────────────────────────────────────────────
+  // linha por pessoa: total do trimestre, pontos de cada mês e quanto falta pro mínimo do prêmio (800)
+  function detalheTri(p, d, ncol) {
+    const ms = p.meses || [];
+    const cel = (x, k) => { const v = x.rk && x.rk[k] ? x.rk[k].pts : null; return `<td class="hs-td ${k === 'hs' ? cls(v) : clsPts(v, RK_MAX[k])}">${v == null ? '—' : v}</td>`; };
+    const obs = (x) => (!x.presente ? 'sem placar registrado no mês' : x.score != null ? `${x.posicao ? x.posicao + 'º no mês' : ''}` : !x.elegivel ? `fora do ranking no mês — média de ${x.clientes || 0} cliente${x.clientes === 1 ? '' : 's'}, mínimo do cargo ${x.minClientes || '—'}; os pontos do mês não entram na soma` : 'sem posição no mês (Health Score sem pilares suficientes) — não entra na soma');
+    const linhas = ms.map((x) => `<tr><td class="hs-td-txt"><b>${mesLbl(x.mes)}</b>${x.mes === d.mesAtual ? ' <small class="na">parcial</small>' : ''}</td>${x.presente ? RK.map((k) => cel(x, k)).join('') : RK.map(() => '<td class="hs-td na">—</td>').join('')}<td class="hs-td hs-td-score">${x.score == null ? '—' : x.score}</td><td class="hs-td-txt na">${esc(obs(x))}</td></tr>`).join('');
+    const soma = `<tr class="rk-tri-soma"><td class="hs-td-txt"><b>Trimestre</b></td>${RK.map((k) => `<td class="hs-td"><b>${p.score == null ? '—' : (p.rk && p.rk[k] ? p.rk[k].pts : 0)}</b></td>`).join('')}<td class="hs-td hs-td-score">${p.score == null ? '—' : p.score}</td><td class="hs-td-txt na">${p.score == null ? 'nenhum mês contou pontos' : p.premio.atingiu ? `passou do mínimo do prêmio (${p.premio.min})` : `faltam ${p.premio.falta} pontos pro mínimo do prêmio (${p.premio.min})`}</td></tr>`;
+    return `<tr class="rk-det"><td colspan="${ncol}"><div class="hs-table-wrap"><table class="hs-table rk-tri-det"><thead><tr><th>Mês</th>${RK.map((k) => `<th class="r">${RK_LBL[k]}</th>`).join('')}<th class="r">Pontos</th><th></th></tr></thead><tbody>${linhas}${soma}</tbody></table></div><p class="rk-nota-mes na">Pra ver de onde veio cada ponto, abra o mês no filtro de período.</p><div class="chips rk-det-acoes"><button class="hs-chip" data-colab="${esc(p.id)}">abrir visão do colaborador ↗</button><button class="hs-chip pl-limpar" data-fechar="1">fechar</button></div></td></tr>`;
+  }
+  function paintTri(el, d, filtros) {
+    const pessoas = d.pessoas || [];
+    const fotoHoje = new Map(((st.data.hoje && st.data.hoje.pessoas) || []).map((x) => [x.id, x.pessoa]));
+    for (const p of pessoas) if (!p.pessoa || !p.pessoa.foto) p.pessoa = fotoHoje.get(p.id) || p.pessoa || { name: p.nome, initials: String(p.nome || '').split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase() };
+    const rank = pessoas.filter((p) => p.posicao);
+    const semPos = pessoas.filter((p) => !p.posicao);
+    const ms = d.mesesContados || [];
+    const min = d.minPremio || 800;
+    const max = d.maxPontos || 600 * ms.length;
+    const mediaTime = rank.length ? Math.round(rank.reduce((a, p) => a + p.score, 0) / rank.length) : null;
+    const atingiram = rank.filter((p) => p.premio && p.premio.atingiu).length;
+    const faltamMeses = (d.mesesTri || []).filter((m) => m > d.mesAtual).length;
+    const semFonte = d.cardsDisponivel === false || d.vendasDisponivel === false;
+    const sub = `${triLongo(d.tri)} · ${ms.map(mesLbl).join(' + ') || 'sem mês contado'}${d.fechado ? ' · trimestre fechado' : ` · em andamento (${mesLbl(d.mesAtual)} é parcial${faltamMeses ? `, falta${faltamMeses === 1 ? '' : 'm'} ${faltamMeses} mês${faltamMeses === 1 ? '' : 'es'}` : ''})`}`;
+
+    const MED = { 1: { cls: 'ouro', ico: '🥇' }, 2: { cls: 'prata', ico: '🥈' }, 3: { cls: 'bronze', ico: '🥉' } };
+    const podio = rank.slice(0, 3);
+    const ordemPodio = [podio[1], podio[0], podio[2]].filter(Boolean);
+    const podSub = (p) => (p.premio.atingiu ? `passou dos ${min} do prêmio` : `faltam ${p.premio.falta} pros ${min} do prêmio`);
+    const podioHTML = podio.length ? `<div class="rk-podio rk-podio-${ordemPodio.length}">${ordemPodio.map((p) => { const m = MED[p.posicao] || MED[3]; return `<button class="rk-pod rk-pod-${m.cls}${p.posicao === 1 ? ' is-1' : ''}" data-abrir="${esc(p.id)}" title="ver os pontos mês a mês"><span class="rk-pod-medalha">${m.ico}</span>${avatar(p.pessoa, 'avatar rk-pod-avatar')}<b class="rk-pod-nome">${esc(p.nome)}</b><span class="rk-pod-papel">${esc((p.papeis || []).join(' · ') || 'equipe')}</span><span class="rk-pod-score">${p.score}<small> pts</small></span><span class="rk-pod-sub">${podSub(p)}</span><span class="rk-pod-degrau"><span>${p.posicao}º</span></span></button>`; }).join('')}</div>` : '';
+
+    const ncol = 5 + ms.length;
+    const th = `<tr><th class="r">#</th><th>Colaborador</th><th>Papel</th><th class="r" title="soma dos pontos de cada mês do trimestre (até ${max} até aqui)">Trimestre</th>${ms.map((m) => `<th class="r rk-th-pil" title="total de pontos de ${mesLongo(m)}${m === d.mesAtual ? ' (parcial)' : ''}">${mesLbl(m)}${m === d.mesAtual ? ' <small class="na">parcial</small>' : ''}</th>`).join('')}<th title="mínimo de ${min} pontos no trimestre pra concorrer ao prêmio">Prêmio · mínimo ${min}</th></tr>`;
+    const celMes = (p, m) => {
+      const x = (p.meses || []).find((y) => y.mes === m);
+      if (!x || !x.presente) return '<td class="hs-td na" title="sem placar registrado no mês">—</td>';
+      if (x.score == null) return `<td class="hs-td na" title="${x.elegivel ? 'sem posição no mês' : 'fora do ranking no mês (abaixo do mínimo de clientes do cargo)'} — não soma">—<small class="na rk-bruto">${x.elegivel ? 'sem posição' : 'fora'}</small></td>`;
+      return `<td class="hs-td" title="${esc(RK.map((k) => `${RK_LBL[k]} ${(x.rk[k] && x.rk[k].pts) || 0}`).join(' · '))}"><b class="rk-nota">${x.score}</b>${x.posicao ? `<small class="na rk-bruto">${x.posicao}º</small>` : ''}</td>`;
+    };
+    const celPremio = (p) => {
+      if (p.score == null) return '<td class="hs-td-txt na">—</td>';
+      const pct = Math.min(100, Math.round((p.score / min) * 100));
+      return `<td class="rk-tri-premio" title="${p.score} de ${min} pontos"><span class="rk-tri-bar"><span class="${p.premio.atingiu ? 'ok' : ''}" style="width:${pct}%"></span></span><small class="${p.premio.atingiu ? 'g' : 'na'}">${p.premio.atingiu ? '✓ atingiu o mínimo' : `faltam ${p.premio.falta}`}</small></td>`;
+    };
+    const linha = (p) => {
+      const aberto = st.aberto === p.id;
+      return `<tr class="hs-tr rk-tr${aberto ? ' is-open' : ''}${p.posicao ? '' : ' rk-sem'}" data-abrir="${esc(p.id)}" title="clique pra ver os pontos mês a mês"><td class="hs-td rk-pos">${p.posicao ? `${medalha(p.posicao)}${p.posicao}º${p.empate ? '<small class="na">=</small>' : ''}` : '<span class="na">—</span>'}</td><td class="hs-td-cli">${avatar(p.pessoa)}<span>${esc(p.nome)}</span></td><td class="hs-td-txt">${esc((p.papeis || []).join(', ') || 'equipe')}</td><td class="hs-td hs-td-score">${p.score == null ? '—' : p.score}${p.score == null ? '<small class="na rk-ab">nenhum mês contou pontos</small>' : ''}</td>${ms.map((m) => celMes(p, m)).join('')}${celPremio(p)}</tr>${aberto ? detalheTri(p, d, ncol) : ''}`;
+    };
+    const R = d.regras || {};
+    el.innerHTML = `
+      <div class="pl-head rk-head">${filtros}</div>
+      ${podioHTML}
+      <div class="hs-termo pl-termo rk-termo rk-placar">
+        <div class="hs-termo-media"><span class="hs-big rk-placar-n">${mediaTime == null ? '—' : mediaTime}</span><span class="hs-termo-l">pontos no trimestre · média do time<br><span>${esc(sub)}</span></span></div>
+        <div class="pl-meta-box"><span class="pl-meta-n">${atingiram}<small class="na"> de ${rank.length}</small></span><span class="hs-termo-l">já ${atingiram === 1 ? 'passou' : 'passaram'} dos ${min} pontos<br><span>mínimo no trimestre pra concorrer ao prêmio · o trimestre soma os pontos de cada mês (até 600 por mês)</span></span></div>
+        <div class="hs-termo-pilares pl-kpis rk-kpis">
+          <div class="hs-termo-p"><span class="hs-termo-pn">${ms.length}<small class="na"> de 3</small></span><span class="hs-termo-pl">meses contados</span></div>
+          <div class="hs-termo-p"><span class="hs-termo-pn">${max}</span><span class="hs-termo-pl">máximo possível até aqui</span></div>
+          <div class="hs-termo-p"><span class="hs-termo-pn ${rank.length ? 'g' : 'na'}">${rank.length ? rank[0].score : '—'}</span><span class="hs-termo-pl">maior pontuação</span></div>
+          <div class="hs-termo-p"><span class="hs-termo-pn na">${semPos.length}</span><span class="hs-termo-pl">sem pontos no trimestre</span></div>
+        </div>
+      </div>
+      ${semFonte ? '<div class="rk-falta rk-tri-aviso">Não deu pra ler ' + (d.cardsDisponivel === false ? 'os cards do Ranking (Renovação e NRR)' : 'as vendas') + ' no ClickUp agora — os totais podem estar menores. Recarregue a página.</div>' : ''}
+      <p class="eyebrow">Classificação do trimestre <span class="hs-hist-info">soma dos pontos de cada mês · clique na linha pra ver mês a mês</span></p>
+      ${pessoas.length ? `<div class="hs-table-wrap"><table class="hs-table rk-table">${'<thead>' + th + '</thead>'}<tbody>${pessoas.map(linha).join('')}</tbody></table></div>` : '<div class="fn-empty">Sem placar registrado neste trimestre ainda.</div>'}
+      <div class="hs-regras pl-regras rk-regras">${(R.texto || []).filter((t) => Array.isArray(t) && ['Trimestre', 'Total', 'Quem participa', 'Posição'].includes(t[0])).map((t) => `<div><b>${esc(t[0])}</b> ${esc(t[1])}</div>`).join('')}</div>`;
     bind(el);
   }
 
