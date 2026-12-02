@@ -223,7 +223,7 @@
       const ids = [...new Set(equipeDe(c).map(pid))].sort();
       if (!ids.length) continue;
       const key = ids.join('|');
-      if (!groups.has(key)) groups.set(key, { key, set: new Set(ids), members: equipeDe(c), clients: [] });
+      if (!groups.has(key)) groups.set(key, { key, set: new Set(ids), members: [...equipeDe(c)], clients: [] });
       groups.get(key).clients.push(c.id);
     }
     const list = [...groups.values()].sort((x, y) => y.clients.length - x.clients.length || y.set.size - x.set.size);
