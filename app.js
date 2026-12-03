@@ -247,13 +247,13 @@
 
   // ---------- filtro por colaborador na adega (André, 03/12/26) ----------
   // Colaborador ATIVO = está na Equipe (ou num papel) de algum cliente da adega e não saiu da Bibit.
-  // Clicar mostra só os projetos em que a pessoa está envolvida. O Head continua aqui (está ativo e nos projetos);
+  // Clicar mostra só os projetos em que a pessoa está envolvida. O Head (Will) NÃO vira chip (André, 03/12/26);
   // quem saiu (Beltrão, João Ribas) não vira chip mesmo que ainda esteja em algum card do ClickUp.
   const SAIRAM = ['gabriel beltrao', 'joao ribas'];
   const saiuDaBibit = (nome) => { const n = String(nome || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim(); return SAIRAM.some((x) => n === x || n.startsWith(x + ' ')); };
   function envolvidosDe(c) {
     const seen = new Set(); const out = [];
-    const add = (p) => { if (!p || saiuDaBibit(p.name)) return; const id = pid(p); if (!seen.has(id)) { seen.add(id); out.push(p); } };
+    const add = (p) => { if (!p || saiuDaBibit(p.name) || foraPlacar(p.name)) return; const id = pid(p); if (!seen.has(id)) { seen.add(id); out.push(p); } };
     for (const p of equipeDe(c)) add(p);
     for (const k of Object.keys(c.team || {})) for (const p of c.team[k] || []) add(p);
     return out;
