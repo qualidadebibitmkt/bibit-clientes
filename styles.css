@@ -1817,3 +1817,10 @@ body::before {
 .rk-tri-aviso { margin: -8px 0 16px; }
 .pl-meta-n small, .hs-termo-pn small { font-family: var(--ui); font-size: 13px; font-weight: 500; }
 .rk-tri-det th, .rk-tri-det th.r { color: var(--creme-45); }
+
+/* ---------- v171: filtro por colaborador ativo na adega ---------- */
+.stat-colab { padding: 4px 12px 4px 5px; gap: 7px; }
+.stat-colab .avatar { margin: 0; }
+.stat-colab strong { margin: 0 0 0 2px; font-weight: 600; color: var(--creme-70); }
+.balcao .stat-colab.is-selected { padding: 3px 11px 3px 4px; }
+.balcao .stat-colab.is-selected strong { color: #e9cf8b; }

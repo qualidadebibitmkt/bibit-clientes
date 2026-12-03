@@ -35,6 +35,7 @@
     statusFilter: null, // execução|atrasado|encerramento|briefing|null
     planoFilter: null,  // nome do plano ou null
     squadFilter: null,  // nome do squad ou null
+    colabFilter: null,  // id do colaborador (filtro da adega, v171) ou null
     ordem: null,        // null = ordem da casa | 'ltv-desc' | 'ltv-asc' (adega)
     hsOrdem: 'score',   // coluna do ranking do Health Score: nome|score|delta|trafego|satisfacao|produtividade|contato|ltv
     hsDir: 'asc',       // 'asc' | 'desc' (padrão: score asc = pior primeiro)
@@ -244,6 +245,25 @@
     return merged;
   }
 
+  // ---------- filtro por colaborador na adega (André, 03/12/26) ----------
+  // Colaborador ATIVO = está na Equipe (ou num papel) de algum cliente da adega e não saiu da Bibit.
+  // Clicar mostra só os projetos em que a pessoa está envolvida. O Head continua aqui (está ativo e nos projetos);
+  // quem saiu (Beltrão, João Ribas) não vira chip mesmo que ainda esteja em algum card do ClickUp.
+  const SAIRAM = ['gabriel beltrao', 'joao ribas'];
+  const saiuDaBibit = (nome) => { const n = String(nome || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim(); return SAIRAM.some((x) => n === x || n.startsWith(x + ' ')); };
+  function envolvidosDe(c) {
+    const seen = new Set(); const out = [];
+    const add = (p) => { if (!p || saiuDaBibit(p.name)) return; const id = pid(p); if (!seen.has(id)) { seen.add(id); out.push(p); } };
+    for (const p of equipeDe(c)) add(p);
+    for (const k of Object.keys(c.team || {})) for (const p of c.team[k] || []) add(p);
+    return out;
+  }
+  function colabsAtivos(clients) {
+    const map = new Map();
+    for (const c of clients) for (const p of envolvidosDe(c)) { const id = pid(p); if (!map.has(id)) map.set(id, { id, p, byClient: new Set() }); map.get(id).byClient.add(c.id); }
+    return [...map.values()].sort((x, y) => String(x.p.name).localeCompare(String(y.p.name), 'pt-BR'));
+  }
+
   function equipeMiniHTML(c) {
     const eq = equipeDe(c);
     if (!eq.length) return `<div class="card-team"><span class="card-team-l">equipe</span><span class="card-team-empty">sem equipe definida</span></div>`;
@@ -298,6 +318,7 @@
     if (state.statusFilter) itens.push(`<span class="comanda-it">${esc(state.statusFilter === 'execucao' ? 'em execução' : state.statusFilter)}</span>`);
     if (state.planoFilter) itens.push(`<span class="comanda-it">${esc(planoLabel(state.planoFilter).toLowerCase())}</span>`);
     if (state.squadFilter) { const s = computeSquads(state.data.clients).find((q) => q.key === state.squadFilter); itens.push(`<span class="comanda-it">${esc(s ? s.nome.toLowerCase() : 'squad')}</span>`); }
+    if (state.colabFilter) { const a = colabsAtivos(state.data.clients).find((q) => q.id === state.colabFilter); itens.push(`<span class="comanda-it">${esc(a ? a.p.name.toLowerCase() : 'colaborador')}</span>`); }
     if (state.ordem) itens.push(`<span class="comanda-it">ordem: ${esc(({ 'ltv-desc': 'maior LTV', 'ltv-asc': 'menor LTV', 'hs-desc': 'melhor score', 'hs-asc': 'pior score', 'casa-desc': 'mais antigo', 'casa-asc': 'mais novo', 'atraso-desc': 'mais atrasadas', 'csat-asc': 'pior CSAT', 'nome': 'nome A–Z' })[state.ordem] || state.ordem)}</span>`);
     const lbl = `<span class="comanda-l">${icoFiltro()}Filtro</span>`;
     if (!itens.length) return `<div class="comanda vazia">${lbl}<span class="comanda-dica">nenhum — a casa toda</span></div>`;
@@ -384,8 +405,15 @@
     const squadsAll = computeSquads(clients);
     const squadDe = (c) => { const s = squadsAll.find((q) => q.byClient.has(c.id)); return s ? s.key : 'Sem squad'; };
     const bySquad = state.squadFilter ? byStatus.filter((c) => squadDe(c) === state.squadFilter) : byStatus;
+    const colabsAll = colabsAtivos(clients);
+    if (state.colabFilter && !colabsAll.some((a) => a.id === state.colabFilter)) state.colabFilter = null; // pessoa saiu de todos os cards
+    const colabSel = state.colabFilter ? colabsAll.find((a) => a.id === state.colabFilter) : null;
+    const byColab = colabSel ? bySquad.filter((c) => colabSel.byClient.has(c.id)) : bySquad;
+    const nCb = (a) => bySquad.filter((c) => a.byClient.has(c.id)).length;
+    const colabChips = `<button class="stat-status${colabSel ? '' : ' is-selected'}" data-colabf=""><strong>${bySquad.length}</strong> Todos</button>`
+      + colabsAll.map((a) => `<button class="stat-status stat-squad stat-colab${state.colabFilter === a.id ? ' is-selected' : ''}" data-colabf="${esc(a.id)}" title="só os projetos em que ${esc(a.p.name)} está envolvido(a)">${avatarHTML(a.p, 'avatar av-sm')}${esc(String(a.p.name).split(' ')[0])}<strong>${nCb(a)}</strong></button>`).join('');
     const planoDe = (c) => String(c.plano || '').trim().toUpperCase() || 'SEM PLANO';
-    const byPlano = state.planoFilter ? bySquad.filter((c) => planoDe(c) === state.planoFilter) : bySquad;
+    const byPlano = state.planoFilter ? byColab.filter((c) => planoDe(c) === state.planoFilter) : byColab;
     const temSquad = squadsAll.length > 0;
     const nSq = (s) => byStatus.filter((c) => s.byClient.has(c.id)).length;
     const squadChips = `<button class="stat-status${state.squadFilter ? '' : ' is-selected'}" data-squad=""><strong>${byStatus.length}</strong> Todos</button>`
@@ -417,9 +445,9 @@
       + ORDENS.map(([k, l]) => `<button class="stat-status st-ord${osel(k)}" data-ordem="${k}">${l}</button>`).join('');
     const ltvShown = somaLTV(shown);
     const fsel = (f) => (state.flagFilter === f ? ' is-selected' : '');
-    const planos = [...bySquad.reduce((m, c) => m.set(planoDe(c), (m.get(planoDe(c)) || 0) + 1), new Map())]
+    const planos = [...byColab.reduce((m, c) => m.set(planoDe(c), (m.get(planoDe(c)) || 0) + 1), new Map())]
       .sort((x, y) => planoRank(x[0]) - planoRank(y[0]) || x[0].localeCompare(y[0], 'pt-BR'));
-    const planosRow = `<button class="stat-plano${state.planoFilter ? '' : ' is-selected'}" data-plano=""><span class="stat-plano-n">${bySquad.length}</span>todos</button>`
+    const planosRow = `<button class="stat-plano${state.planoFilter ? '' : ' is-selected'}" data-plano=""><span class="stat-plano-n">${byColab.length}</span>todos</button>`
       + planos.map(([p, n]) => `<button class="stat-plano${state.planoFilter === p ? ' is-selected' : ''}" data-plano="${esc(p)}"><span class="stat-plano-n">${n}</span>${planoIcon(p, 18)}${esc(planoLabel(p).toLowerCase())}</button>`).join('');
     const ssel = (k) => (state.statusFilter === k ? ' is-selected' : '');
     const statusRow = STATUS.filter(([k]) => countSt(k) > 0 || k !== 'briefing')
@@ -444,6 +472,7 @@
         <div class="balcao-row"><span class="balcao-l">por plano</span><div class="planos-grid">${planosRow}</div></div>
         <div class="balcao-row"><span class="balcao-l">por status</span><div class="chips">${statusRow}<button class="stat-status stat-btn st-expansao${state.flagFilter === 'expansao' ? ' is-selected' : ''}" data-flag="expansao" title="Green Flag há ≥ ${MADURO_DIAS} dias · CSAT ≥ 9 · sem alerta no WhatsApp"><strong>${nExp}</strong> Possibilidade de expansão</button><button class="stat-status stat-btn st-semcsat${state.flagFilter === 'semcsat' ? ' is-selected' : ''}" data-flag="semcsat" title="clientes sem nenhuma resposta de CSAT (quem está em briefing não conta)"><strong>${nSemCsat}</strong> Nunca respondeu CSAT</button><button class="stat-status stat-btn st-semcampanha${state.flagFilter === 'semcampanha' ? ' is-selected' : ''}" data-flag="semcampanha" title="Reportei ligado, mas sem investimento em anúncios na última semana — tráfego zerado no score (fora só nos 7 primeiros dias de execução)"><strong>${nSemCamp}</strong> Sem campanha rodando</button></div></div>
         ${temSquad ? `<div class="balcao-row"><span class="balcao-l">por squad</span><div class="chips">${squadChips}</div></div>` : ''}
+        ${colabsAll.length ? `<div class="balcao-row"><span class="balcao-l">por colaborador</span><div class="chips">${colabChips}</div></div>` : ''}
         <div class="balcao-row balcao-ordem"><span class="balcao-l">ordenar</span><div class="chips chips-metal">${ordemRow}</div></div>
       </section>
       <div class="cards">${shown.map(cardHTML).join('')}</div>
@@ -1851,9 +1880,13 @@
       if (st) { state.flagFilter = state.flagFilter === st.dataset.flag ? null : st.dataset.flag; render(); return; }
       const od0 = e.target.closest('[data-ordem]');
       if (od0) { const o = od0.dataset.ordem || null; state.ordem = (!o || state.ordem === o) ? null : o; render(); return; }
+      const cbf = e.target.closest('[data-colabf]');
+      if (cbf) { const q = cbf.dataset.colabf || null; state.colabFilter = (!q || state.colabFilter === q) ? null : q; render(); return; }
+      const sq0 = e.target.closest('[data-squad]'); // antes do .stat-status genérico, senão o clique no squad caía no filtro de status
+      if (sq0) { const q = sq0.dataset.squad || null; state.squadFilter = (!q || state.squadFilter === q) ? null : q; render(); return; }
       const ss = e.target.closest('.stat-status');
       if (ss) { state.statusFilter = state.statusFilter === ss.dataset.status ? null : ss.dataset.status; render(); return; }
-      if (e.target.closest('.comanda-limpar')) { state.flagFilter = null; state.statusFilter = null; state.planoFilter = null; state.squadFilter = null; state.ordem = null; render(); return; }
+      if (e.target.closest('.comanda-limpar')) { state.flagFilter = null; state.statusFilter = null; state.planoFilter = null; state.squadFilter = null; state.colabFilter = null; state.ordem = null; render(); return; }
       const sq = e.target.closest('[data-squad]');
       if (sq) { const q = sq.dataset.squad || null; state.squadFilter = (!q || state.squadFilter === q) ? null : q; render(); return; }
       const sp = e.target.closest('.stat-plano');
