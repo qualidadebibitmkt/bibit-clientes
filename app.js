@@ -1547,12 +1547,78 @@
     rkCarregando.delete(mes);
     if (state.view === 'colab') render();
   }
+  // períodos longos (André, 03/12/26): trimestre e acumulado do ano, como nos painéis táticos — "tri:AAAA-TN" e "ano:AAAA"
+  const CB_VIGENCIA = '2026-10'; // os pontos do Ranking valem desde outubro/26
+  const ehPerLongo = (per) => /^(tri|ano):/.test(String(per || ''));
+  const triDoMes = (m) => { const [y, mm] = m.split('-').map(Number); return `${y}-T${Math.ceil(mm / 3)}`; };
+  const perLbl = (per) => { const v = per.slice(4); if (per.startsWith('ano:')) return `acumulado ${v}`; const [y, n] = v.split('-T'); return `${n}º tri/${y.slice(2)}`; };
+  const perLongo = (per) => { const v = per.slice(4); if (per.startsWith('ano:')) return `acumulado de ${v}`; const [y, n] = v.split('-T'); return `${n}º trimestre de ${y}`; };
+  const mesesComPlacar = () => [...new Set([mesAtualBR(), ...(rkMeses || [])])].sort();
+  const mesesDoPer = (per) => mesesComPlacar().filter((m) => (per.startsWith('ano:') ? m.slice(0, 4) === per.slice(4) : triDoMes(m) === per.slice(4)));
   function periodoColabHTML() {
     const per = state.colabPeriodo || 'hoje'; const ma = mesAtualBR();
-    const meses = [...new Set([ma, ...(rkMeses || [])])].sort().reverse();
-    return `<div class="pl-filtros cb-periodo"><span class="balcao-l">período</span><div class="chips"><button class="hs-chip pl-chip${per === 'hoje' ? ' is-on' : ''}" data-cb-per="hoje">hoje</button>${meses.map((m) => `<button class="hs-chip pl-chip${per === m ? ' is-on' : ''}" data-cb-per="${m}">${mesCurto(m)}${m === ma ? '<i>parcial</i>' : ''}</button>`).join('')}</div></div>`;
+    const lista = mesesComPlacar();
+    const chip = (v, txt, parcial, tit) => `<button class="hs-chip pl-chip${per === v ? ' is-on' : ''}" data-cb-per="${v}"${tit ? ` title="${tit}"` : ''}>${txt}${parcial ? '<i>parcial</i>' : ''}</button>`;
+    const meses = lista.slice().reverse().map((m) => chip(m, mesCurto(m), m === ma)).join('');
+    const tris = [...new Set(lista.map(triDoMes))].sort().reverse().map((t) => chip('tri:' + t, perLbl('tri:' + t), t === triDoMes(ma), 'média dos meses do trimestre em cada pilar · pontos do Ranking somados')).join('');
+    const anos = [...new Set(lista.map((m) => m.slice(0, 4)))].sort().reverse().map((y) => chip('ano:' + y, perLbl('ano:' + y), y === ma.slice(0, 4), 'média de todos os meses do ano em cada pilar · pontos do Ranking somados')).join('');
+    return `<div class="pl-filtros cb-periodo"><span class="balcao-l">período</span><div class="chips">${chip('hoje', 'hoje')}${meses}<span class="rk-chip-sep" aria-hidden="true"></span>${tris}<span class="rk-chip-sep" aria-hidden="true"></span>${anos}</div></div>`;
   }
-  const bindPeriodoColab = (el) => el.querySelectorAll('[data-cb-per]').forEach((n) => n.addEventListener('click', () => { const m = n.dataset.cbPer; if (m !== 'hoje' && rkMes[m] && rkMes[m].erro) delete rkMes[m]; state.colabPeriodo = m === 'hoje' ? null : m; render(); }));
+  const bindPeriodoColab = (el) => el.querySelectorAll('[data-cb-per]').forEach((n) => n.addEventListener('click', () => { const m = n.dataset.cbPer; for (const x of (ehPerLongo(m) ? mesesDoPer(m) : [m])) if (rkMes[x] && rkMes[x].erro) delete rkMes[x]; state.colabPeriodo = m === 'hoje' ? null : m; render(); }));
+  // visão do trimestre / acumulado: cada pilar e o Health Score = média simples dos meses do período (mesma régua dos táticos);
+  // pontos do Ranking = soma dos meses (a conta do prêmio trimestral); posição pela soma, com o desempate da matriz
+  function colabPeriodoHTML(todos, sel, filtros, per) {
+    const head = (txt) => `<div class="pl-head">${filtros}${periodoColabHTML()}</div>${txt}`;
+    if (!rkMeses && !rkMes[mesAtualBR()]) { carregarRkMes(mesAtualBR()); return head('<div class="fn-empty">Lendo o placar do período…</div>'); }
+    const meses = mesesDoPer(per); const ma = mesAtualBR();
+    if (!meses.length) return head('<div class="fn-empty">Sem placar registrado neste período.</div>');
+    const falta = meses.filter((m) => !rkMes[m]);
+    if (falta.length) { falta.forEach(carregarRkMes); return head(`<div class="fn-empty">Lendo o placar de ${meses.length} ${meses.length === 1 ? 'mês' : 'meses'}…</div>`); }
+    const ruim = meses.find((m) => rkMes[m].erro);
+    if (ruim) return head(`<div class="fn-empty">Não deu pra ler ${mesCurto(ruim)}: ${esc(rkMes[ruim].erro)}</div>`);
+    const med = (xs) => { const v = xs.filter((x) => x != null); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
+    const nota = (p, k) => (p && p.pilares && p.pilares[k] ? p.pilares[k].nota : null);
+    const pts = (p, m) => (p && p.score != null && m >= CB_VIGENCIA ? p.score : null);
+    const chP = (p) => (p.id != null ? 'id:' + p.id : 'n:' + chaveNome(p.nome));
+    const resumo = (porMes) => { // porMes: [{ mes, p }]
+      const com = porMes.filter((x) => x.p); const pontos = com.map((x) => pts(x.p, x.mes)).filter((v) => v != null);
+      return { meses: com.length, base: med(com.map((x) => x.p.base)), pil: Object.fromEntries(PILARES.map((k) => [k, med(com.map((x) => nota(x.p, k)))])), score: pontos.length ? pontos.reduce((s, v) => s + v, 0) : null, contam: pontos.length };
+    };
+    // posição: todo mundo que aparece nos meses do período, pela soma dos pontos
+    const geral = new Map();
+    for (const m of meses) for (const p of rkMes[m].pessoas || []) { const ch = chP(p); if (!geral.has(ch)) geral.set(ch, { nome: p.nome, porMes: [] }); geral.get(ch).porMes.push({ mes: m, p }); }
+    const rank = [...geral.entries()].map(([ch, g]) => ({ ch, nome: g.nome, r: resumo(g.porMes) })).filter((x) => x.r.score != null)
+      .sort((x, y) => y.r.score - x.r.score || ((y.r.pil.satisfacao ?? -1) - (x.r.pil.satisfacao ?? -1)) || ((y.r.base || 0) - (x.r.base || 0)) || String(x.nome).localeCompare(String(y.nome), 'pt-BR'));
+    const posDe = new Map(rank.map((x, i) => [x.ch, i + 1]));
+    const doMes = (m, a) => { const ps = rkMes[m].pessoas || []; return ps.find((p) => p.id != null && String(p.id) === String(a.id)) || ps.find((p) => chaveNome(p.nome) === chaveNome(a.p.name)) || null; };
+    const PTS = (v) => (v == null ? '<span class="na">—</span>' : `${Math.round(v)}`);
+    const clsP = (v) => (v == null ? 'na' : Math.round(v) >= 90 ? 'g' : Math.round(v) >= 70 ? 'y' : 'r');
+    const META_PTS = { trafego: [70, 50], contato: [70, 50], satisfacao: [80, 60], produtividade: [80, 40] };
+    const clsPil = (k, v) => (v == null ? 'na' : Math.round(v) >= META_PTS[k][0] ? 'g' : Math.round(v) >= META_PTS[k][1] ? 'y' : 'r');
+    const celulas = (base, pil) => `<td class="hs-td hs-td-score ${clsP(base)}">${PTS(base)}</td>${PILARES.map((k) => `<td class="hs-td ${clsPil(k, pil[k])}">${PTS(pil[k])}</td>`).join('')}`;
+    const dias = meses.reduce((s, m) => s + (rkMes[m].dias || 0), 0);
+    const parcial = meses.includes(ma);
+    const sub = `${perLongo(per)} · ${meses.map(mesCurto).join(' + ')}${parcial ? ` · em andamento (${mesCurto(ma)} é parcial)` : ' · fechado'} · ${dias} dia${dias === 1 ? '' : 's'} com placar registrado`;
+    const cab = `<th class="r">Health Score</th><th class="r">Resultado</th><th class="r">Satisfação</th><th class="r">Produtividade</th><th class="r">Relacionamento</th>`;
+    let tabela; let extra = '';
+    if (!sel) {
+      const linhas = todos.map((a) => { const porMes = meses.map((m) => ({ mes: m, p: doMes(m, a) })); const r = resumo(porMes); const p0 = porMes.map((x) => x.p).filter(Boolean).pop(); const pos = p0 ? posDe.get(chP(p0)) : null;
+        return `<tr class="pl-pessoa" data-colab="${esc(a.id)}" title="ver ${esc(a.p.name)} mês a mês"><td class="hs-td-cli">${avatarHTML(a.p, 'avatar avatar-xs')}<span>${esc(a.p.name)}</span></td>${r.meses ? `${celulas(r.base, r.pil)}<td class="hs-td">${pos ? pos + 'º' : '<span class="na">sem posição</span>'}</td><td class="hs-td hs-td-score" title="${r.contam} de ${meses.length} ${meses.length === 1 ? 'mês contou' : 'meses contaram'} pontos">${r.score == null ? '—' : r.score}</td>` : `<td class="hs-td-txt na" colspan="7">fora do Ranking ou sem placar neste período</td>`}</tr>`; }).join('');
+      tabela = `<thead><tr><th>Colaborador</th>${cab}<th class="r">Posição</th><th class="r" title="soma dos pontos de cada mês do período">Pontos no Ranking</th></tr></thead><tbody>${linhas}</tbody>`;
+    } else {
+      const porMes = meses.map((m) => ({ mes: m, p: doMes(m, sel) })); const r = resumo(porMes); const p0 = porMes.map((x) => x.p).filter(Boolean).pop(); const pos = p0 ? posDe.get(chP(p0)) : null;
+      const linhas = porMes.map(({ mes, p }) => `<tr class="pl-pessoa" data-cb-per="${mes}" title="abrir ${mesCurto(mes)}"><td class="hs-td-txt">${mesCurto(mes)}${mes === ma ? ' <small class="na">parcial</small>' : ''}</td>${p ? `${celulas(p.base, Object.fromEntries(PILARES.map((k) => [k, nota(p, k)])))}<td class="hs-td">${p.posicao ? p.posicao + 'º' : `<span class="na">${p.elegivel === false ? `fora · menos de ${p.minClientes || 10} clientes` : 'sem posição'}</span>`}</td><td class="hs-td hs-td-score">${p.score == null ? '—' : p.score}</td>` : `<td class="hs-td-txt na" colspan="7">fora do Ranking ou sem placar neste mês</td>`}</tr>`).join('');
+      const total = `<tr class="rk-tri-soma"><td class="hs-td-cli">${avatarHTML(sel.p, 'avatar avatar-xs')}<span><b>${esc(perLbl(per))}</b></span></td>${r.meses ? `${celulas(r.base, r.pil)}<td class="hs-td"><b>${pos ? pos + 'º' : '—'}</b></td><td class="hs-td hs-td-score">${r.score == null ? '—' : r.score}</td>` : `<td class="hs-td-txt na" colspan="7">fora do Ranking ou sem placar neste período</td>`}</tr>`;
+      tabela = `<thead><tr><th>Mês</th>${cab}<th class="r">Posição</th><th class="r">Pontos no Ranking</th></tr></thead><tbody>${linhas}${total}</tbody>`;
+      const somaRk = (k) => porMes.reduce((s, x) => s + (pts(x.p, x.mes) != null && x.p.rk && x.p.rk[k] && x.p.rk[k].pts ? x.p.rk[k].pts : 0), 0);
+      if (r.score != null) extra = `<div class="hs-termo-pilares cb-mes-rk">${[['renovacao', 'Renovação'], ['vendas', 'Vendas'], ['nrr', 'NRR']].map(([k, l]) => `<div class="hs-termo-p"><span class="hs-termo-pn">${somaRk(k)}</span><span class="hs-termo-pl">${l} · pontos</span><span class="iqc-kpi-s">soma dos meses</span></div>`).join('')}</div>`;
+    }
+    return head(`
+      <p class="eyebrow">Placar do período <span class="hs-hist-info">${esc(sub)} · pilares em pontos de 0 a 100 (meta: Resultado e Relacionamento 70 · Satisfação e Produtividade 80, que equivalem a CSAT 9 e 95% no prazo) · Health Score: verde ≥ 90 · amarelo 70–89 · vermelho &lt; 70</span></p>
+      <div class="hs-table-wrap"><table class="hs-table">${tabela}</table></div>
+      ${extra}
+      <div class="hs-regras pl-regras"><div><b>Trimestre e acumulado</b> cada pilar e o Health Score são a média dos meses do período (cada mês pesa igual; mês sem placar da pessoa fica fora da média). Os pontos do Ranking são a soma dos meses, e a posição segue essa soma. O mês em andamento entra parcial.</div><div><b>Mês a mês</b> ${sel ? 'clique numa linha pra abrir aquele mês' : 'clique numa pessoa pra ver o período dela mês a mês'}. Pra ver cliente a cliente, volte para "hoje".</div></div>`);
+  }
   // visão do mês: pilares em pontos (0–100, média das fotos diárias), Health Score e pontos do Ranking — por pessoa
   function colabMesHTML(todos, sel, filtros, per) {
     const d = rkMes[per];
@@ -1590,7 +1656,7 @@
     if (!rkMeses) carregarRkMes(mesAtualBR()); // lista de meses com placar
     const per = state.colabPeriodo || null;
     if (per) {
-      el.innerHTML = colabMesHTML(todos, sel, filtros, per);
+      el.innerHTML = ehPerLongo(per) ? colabPeriodoHTML(todos, sel, filtros, per) : colabMesHTML(todos, sel, filtros, per);
       el.querySelectorAll('[data-colab]').forEach((n) => n.addEventListener('click', () => { state.colab = n.dataset.colab || null; render(); }));
       bindPeriodoColab(el);
       return;
