@@ -1258,7 +1258,9 @@
   // fora das análises por colaborador (Bruno, 28/09/26): Will (Head de Operação, não é mais operacional) e Gabriel Beltrão (saiu)
   // (André, 22/10/26) Will volta às análises por colaborador — ele responde pelos posts de Social e precisa aparecer no Resultado
   // com a frente dele; Beltrão (saiu) continua fora. Antes (Bruno, 28/09/26) Will também ficava fora.
-  const FORA_PLACAR = ['gabriel beltrao', 'gabriel beltrão', 'joao ribas']; // João Ribas saiu em 17/11/26
+  // (André, 03/12/26) Will sai de novo: é Head/Estrategista, não tem mais frente de Social (Fabrício e Márcio assumiram) e aparecia no placar
+  // geral como "equipe", sem Resultado e com Relacionamento 0 em todos os clientes. Mesma lista do api/colab.js e do Ranking.
+  const FORA_PLACAR = ['gabriel beltrao', 'gabriel beltrão', 'joao ribas', 'willian pereira', 'willian', 'will pereira', 'will']; // João Ribas saiu em 17/11/26
   const normNome = (n) => String(n || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
   const foraPlacar = (nome) => { const n = normNome(nome); return FORA_PLACAR.some((x) => n === normNome(x) || n.startsWith(normNome(x) + ' ')); };
   const semExcluidos = (lista) => lista.filter((p) => !foraPlacar(p.name || p.nome));
@@ -1482,7 +1484,7 @@
   // ===================== VISÃO POR COLABORADOR (v81) =====================
   // Em vez de filtrar por área (pilar), filtrar por PESSOA (Bruno, 09/10/26): escolhe o colaborador e vê tudo dele de uma vez —
   // clientes que atende, nota em cada pilar (a mesma medida por pessoa das abas de pilar), o que está abaixo da meta,
-  // silêncio nos grupos, tarefas atrasadas e os pareceres da IA. Beltrão continua fora (FORA_PLACAR); Will entrou em 22/10/26.
+  // silêncio nos grupos, tarefas atrasadas e os pareceres da IA. Beltrão continua fora (FORA_PLACAR); Will entrou em 22/10/26 e saiu em 03/12/26.
   const PAPEL_LBL = { trafego: 'Tráfego', social: 'Social Media', rp: 'RP', audiovisual: 'Audiovisual', webdesign: 'Web Designer' };
   const META_V = { trafego: 70, satisfacao: 9, produtividade: 95, contato: 70 };
   const ESC_V = { trafego: 100, satisfacao: 10, produtividade: 100, contato: 100 };
