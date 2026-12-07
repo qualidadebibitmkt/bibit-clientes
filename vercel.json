@@ -38,6 +38,9 @@
     "api/iqw.js": {
       "maxDuration": 300,
       "includeFiles": "node_modules/@sparticuz/chromium/bin/**"
+    },
+    "api/hs.js": {
+      "maxDuration": 300
     }
   }
 }

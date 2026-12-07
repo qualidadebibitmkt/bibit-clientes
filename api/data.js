@@ -88,6 +88,11 @@ const CF_HS_ROAS = 'f5a25347-e2d8-443f-9017-7bdc62af5814';
 const CF_HS_CONVERSA = '3a7e3d8a-f76b-437b-a474-9bc615f8aeda';
 const CF_HS_LEAD = '0cc186ba-9053-4266-9a2b-9c304c8e6e5d';
 const CF_HS_ATUALIZADO = '02aa0b63-6f5d-423d-b299-1cb0e181513d';
+// coleta direto da Meta (André, 07/12/26) — ver api/_meta-trafego.js
+const CF_HS_PERFIL = '3654cba5-58a0-4052-86f8-eaf8dd6e2aca';
+const CF_HS_INTERACAO = '04a2b14e-4863-481d-bb52-816996f34d75';
+const CF_HS_SITE = '5c86a6eb-6ea6-44b5-9227-cb7ea12952fc';
+const CF_HS_OBJETIVOS = '24cafbff-2f06-489e-af5c-bd9afc90cbab';
 const { calcularTodos, FAIXAS: HS_FAIXAS, CARENCIA_TRAFEGO_DIAS, carteiraPorFlag } = require('./_healthscore');
 const HS_VALIDADE_DIAS = 10; // métrica de tráfego mais velha que isso = campanha parada (coleta é semanal, segunda 9h30)
 const CF_DATA_SAIDA = 'b969da4a-8bae-4f4c-9f8b-2919620a98e0';
@@ -257,8 +262,9 @@ function shapeCliente(task) {
     hs: (() => {
       const n = (id) => { const v = cfNumber(getCF(task, id)); return v != null && v > 0 ? v : null; }; // 0 = sem dado
       const at = cfDate(getCF(task, CF_HS_ATUALIZADO));
-      const o = { cpm: n(CF_HS_CPM), roas: n(CF_HS_ROAS), custoConversa: n(CF_HS_CONVERSA), custoLead: n(CF_HS_LEAD), atualizadoEm: at };
-      const temMetrica = !!(o.cpm || o.roas || o.custoConversa || o.custoLead);
+      const objetivos = String(cfText(getCF(task, CF_HS_OBJETIVOS)) || '').split(',').map((x) => x.trim()).filter(Boolean);
+      const o = { cpm: n(CF_HS_CPM), roas: n(CF_HS_ROAS), custoConversa: n(CF_HS_CONVERSA), custoLead: n(CF_HS_LEAD), custoPerfil: n(CF_HS_PERFIL), custoInteracao: n(CF_HS_INTERACAO), custoSite: n(CF_HS_SITE), objetivos: objetivos.length ? objetivos : null, atualizadoEm: at };
+      const temMetrica = !!(o.cpm || o.roas || o.custoConversa || o.custoLead || o.custoPerfil || o.custoInteracao || o.custoSite);
       // Métrica com mais de 10 dias = a coleta semanal não gravou nada desde então (Reportei devolveu "sem dados
       // no período", ou seja, o cliente parou de anunciar) — não vale como tráfego da semana (Bruno, 28/09/26).
       if (temMetrica && at && Date.now() - at > HS_VALIDADE_DIAS * 864e5) return null;
@@ -272,7 +278,7 @@ function shapeCliente(task) {
       // rodando anúncios (André, 21/10/26) — passada a carência de 7 dias em execução, zera o tráfego
       if (!at) return { rodando: false, coletadoEm: null, desde: null, nuncaColetado: true };
       const n = (id) => { const v = cfNumber(getCF(task, id)); return v != null && v > 0; };
-      const temMetrica = n(CF_HS_CPM) || n(CF_HS_ROAS) || n(CF_HS_CONVERSA) || n(CF_HS_LEAD);
+      const temMetrica = n(CF_HS_CPM) || n(CF_HS_ROAS) || n(CF_HS_CONVERSA) || n(CF_HS_LEAD) || n(CF_HS_PERFIL) || n(CF_HS_INTERACAO) || n(CF_HS_SITE);
       const velha = Date.now() - at > HS_VALIDADE_DIAS * 864e5;
       if (temMetrica && !velha) return { rodando: true, coletadoEm: at, desde: null };
       // parada: "desde" = última semana com investimento (a data da métrica velha) quando dá pra saber
@@ -721,7 +727,7 @@ async function calcular(req, res) {
       // e média da carteira ponderada pela mensalidade — fonte única em _healthscore.js (o front aplica a mesma regra nos filtros)
       carteira: carteiraPorFlag(clients),
       // faixas de pontos do tráfego (fonte única _healthscore.js) — o painel explica "por que a nota está assim" (André, 28/10/26)
-      regrasTrafego: { faixas: { roas: HS_FAIXAS.roas, custoConversa: HS_FAIXAS.custoConversa, custoLead: HS_FAIXAS.custoLead, cpm: HS_FAIXAS.cpm }, carenciaDias: CARENCIA_TRAFEGO_DIAS },
+      regrasTrafego: { faixas: { roas: HS_FAIXAS.roas, custoConversa: HS_FAIXAS.custoConversa, custoLead: HS_FAIXAS.custoLead, cpm: HS_FAIXAS.cpm, custoPerfil: HS_FAIXAS.custoPerfil, custoInteracao: HS_FAIXAS.custoInteracao, custoSite: HS_FAIXAS.custoSite }, carenciaDias: CARENCIA_TRAFEGO_DIAS },
       // pilar Vendas do Ranking (André, 26/10/26): só chamadas internas (/api/ranking) recebem o mapa por pessoa,
       // e mesmo lá o R$ não sai do servidor — o ranking converte em pontos/faixa antes de responder
       // lista de vendas que não respondeu → null (painel mostra "vendas indisponíveis", não "não vendeu")

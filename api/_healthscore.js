@@ -55,6 +55,10 @@ const FAIXAS = {
   custoConversa: { menorMelhor: true,  faixas: [[3, 100], [5, 80], [7, 60], [9.9999, 40]] }, // abaixo de R$ 10 = 40 (auditoria 27/10: 9,995 não zera)
   custoLead:     { menorMelhor: true,  faixas: [[10, 100], [15, 80], [20, 60], [29.9999, 40]] },
   cpm:           { menorMelhor: true,  faixas: [[4, 100], [6, 80], [8, 60], [11.9999, 40]] },
+  // tipos novos (André, 07/12/26) — calibrados na carteira de 7/nov–6/dez/26 (dados da Meta)
+  custoPerfil:    { menorMelhor: true, faixas: [[0.30, 100], [0.50, 80], [0.80, 60], [1.1999, 40]] }, // R$ 1,20 ou mais = 0
+  custoInteracao: { menorMelhor: true, faixas: [[0.03, 100], [0.06, 80], [0.10, 60], [0.1499, 40]] }, // R$ 0,15 ou mais = 0
+  custoSite:      { menorMelhor: true, faixas: [[0.15, 100], [0.25, 80], [0.40, 60], [0.5999, 40]] }, // R$ 0,60 ou mais = 0
   csat:          { menorMelhor: false, faixas: [[10, 100], [9, 80], [8, 60], [7, 40]] },
   produtividade: { menorMelhor: false, faixas: [[100, 100], [95, 80], [90, 60], [85, 40]] },
 };
@@ -103,6 +107,28 @@ function notaTrafego(tipo, hs, ctx) {
     return { nota: null, detalhe: [] };
   }
   const frentes = [];
+  // ---- Coleta da Meta (André, 07/12/26): hs.objetivos = objetivos com ≥10% do gasto na semana.
+  // Cada objetivo é avaliado na sua régua; 2+ objetivos = "completo" = MÉDIA SIMPLES das notas.
+  // Objetivo ativo sem resultado = 0. CPM fora dos objetivos aparece só como apoio (não pontua).
+  if (Array.isArray(hs.objetivos) && hs.objetivos.length) {
+    const MAPA = {
+      trafego: ['CPM', 'cpm', 'cpm', fmtRS], ecommerce: ['ROAS', 'roas', 'roas', fmtX],
+      conversas: ['Custo por conversa', 'custoConversa', 'custoConversa', fmtRS], leads: ['Custo por lead', 'custoLead', 'custoLead', fmtRS],
+      perfil: ['Custo por visita ao perfil', 'custoPerfil', 'custoPerfil', fmtRS], engajamento: ['Custo por interação', 'custoInteracao', 'custoInteracao', fmtRS],
+      site: ['Custo por visita ao site', 'custoSite', 'custoSite', fmtRS],
+    };
+    for (const obj of hs.objetivos) {
+      const m = MAPA[obj]; if (!m) continue;
+      const [rotulo, campo, chave, fmt] = m;
+      const valor = hs[campo];
+      if (valor == null || valor <= 0) { frentes.push({ rotulo, valor: 0, nota: 0, regua: 'objetivo rodou na semana e não gerou resultado' }); continue; }
+      frentes.push({ rotulo, valor, nota: notaFaixa(valor, FAIXAS[chave]), regua: `faixa fixa ${faixaLabel(valor, FAIXAS[chave], fmt)}` });
+    }
+    if (!hs.objetivos.includes('trafego') && hs.cpm) frentes.push({ rotulo: 'CPM', valor: hs.cpm, nota: null, regua: 'só de apoio — não pontua (o objetivo da campanha não é alcance)' });
+    const val = frentes.filter((f) => f.nota != null);
+    if (!val.length) return { nota: null, detalhe: frentes };
+    return { nota: round0(val.reduce((a, f) => a + f.nota, 0) / val.length), detalhe: frentes };
+  }
   const add = (rotulo, valor, chave, fmt) => {
     if (valor == null || valor <= 0) return;
     const regua = FAIXAS[chave];
@@ -128,6 +154,15 @@ function notaTrafego(tipo, hs, ctx) {
   } else if (t === 'leads' || t === 'lp') {
     add('Custo por lead', hs.custoLead, 'custoLead', fmtRS);
     if (!frentes.length) zero('Custo por lead');
+  } else if (t === 'perfil') {
+    add('Custo por visita ao perfil', hs.custoPerfil, 'custoPerfil', fmtRS);
+    if (!frentes.length) zero('Custo por visita ao perfil');
+  } else if (t === 'engajamento') {
+    add('Custo por interação', hs.custoInteracao, 'custoInteracao', fmtRS);
+    if (!frentes.length) zero('Custo por interação');
+  } else if (t === 'site') {
+    add('Custo por visita ao site', hs.custoSite, 'custoSite', fmtRS);
+    if (!frentes.length) zero('Custo por visita ao site');
   } else if (t === 'trafego') {
     add('CPM', hs.cpm, 'cpm', fmtRS);
   } else { // completo (ou sem tipo): resultado (ROAS/lead) quando houver + eficiência (CPM); conversa fica fora por ser incidental

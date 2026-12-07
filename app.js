@@ -1083,9 +1083,12 @@
     custoConversa: { menorMelhor: true, faixas: [[3, 100], [5, 80], [7, 60], [9.9999, 40]] },
     custoLead: { menorMelhor: true, faixas: [[10, 100], [15, 80], [20, 60], [29.9999, 40]] },
     cpm: { menorMelhor: true, faixas: [[4, 100], [6, 80], [8, 60], [11.9999, 40]] },
+    custoPerfil: { menorMelhor: true, faixas: [[0.30, 100], [0.50, 80], [0.80, 60], [1.1999, 40]] },
+    custoInteracao: { menorMelhor: true, faixas: [[0.03, 100], [0.06, 80], [0.10, 60], [0.1499, 40]] },
+    custoSite: { menorMelhor: true, faixas: [[0.15, 100], [0.25, 80], [0.40, 60], [0.5999, 40]] },
   };
   const faixasTr = () => (state.data && state.data.regrasTrafego && state.data.regrasTrafego.faixas) || FAIXAS_TR_PADRAO;
-  const CHAVE_TR = { ROAS: 'roas', CPM: 'cpm', 'Custo por conversa': 'custoConversa', 'Custo por lead': 'custoLead' };
+  const CHAVE_TR = { ROAS: 'roas', CPM: 'cpm', 'Custo por conversa': 'custoConversa', 'Custo por lead': 'custoLead', 'Custo por visita ao perfil': 'custoPerfil', 'Custo por interação': 'custoInteracao', 'Custo por visita ao site': 'custoSite' };
   const fmtRSp = (n) => `R$ ${Number(n).toLocaleString('pt-BR', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
   const fmtXp = (n) => `${Number(n).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}x`;
   const O_QUE_E = {
@@ -1093,8 +1096,11 @@
     roas: (v) => `cada R$ 1 em anúncio voltou ${fmtRSp(v)} em vendas`,
     custoConversa: 'custo de cada conversa iniciada no WhatsApp/Direct',
     custoLead: 'custo de cada cadastro gerado',
+    custoPerfil: 'custo de cada visita ao perfil do Instagram',
+    custoInteracao: 'custo de cada curtida, comentário, compartilhamento ou salvamento',
+    custoSite: 'custo de cada visita à página do site',
   };
-  const RESULTADO_DE = { roas: 'nenhuma venda', custoConversa: 'nenhuma conversa', custoLead: 'nenhum cadastro', cpm: 'nenhum alcance' };
+  const RESULTADO_DE = { roas: 'nenhuma venda', custoConversa: 'nenhuma conversa', custoLead: 'nenhum cadastro', cpm: 'nenhum alcance', custoPerfil: 'nenhuma visita ao perfil', custoInteracao: 'nenhuma interação', custoSite: 'nenhuma visita ao site' };
   // devolve [{ causa, titulo, txt, valor, nota }] — um item por métrica que pesa na nota (completo pode ter 2–3)
   function porqueTrafego(c) {
     const p = c.healthScore && c.healthScore.pilares.trafego;
@@ -1113,7 +1119,7 @@
       const fmt = ch === 'roas' ? fmtXp : fmtRSp;
       if (f.valor === 0 || f.valor == null) {
         if (f.nota == null) continue;
-        out.push({ causa: 'semresultado', titulo: 'Investiu e não teve resultado', nota: 0, txt: `Houve investimento em anúncio na última semana, mas ${RESULTADO_DE[ch]} foi registrada pelo Reportei — o objetivo do cliente (${(c.tipoRelatorio || 'completo').toLowerCase()}) é medido por ${f.rotulo}, então vale 0.` });
+        out.push({ causa: 'semresultado', titulo: 'Investiu e não teve resultado', nota: 0, txt: `Houve investimento em anúncio na última semana, mas ${RESULTADO_DE[ch]} foi registrada pela Meta — o objetivo do cliente (${(c.tipoRelatorio || 'completo').toLowerCase()}) é medido por ${f.rotulo}, então vale 0.` });
         continue;
       }
       const v = Number(f.valor); const nota = f.nota != null ? f.nota : 0;
@@ -1128,7 +1134,7 @@
         const dif = R.menorMelhor ? `cair ${Math.round((1 - metaLim / v) * 100)}%` : `subir de ${fmt(v)} para ${fmt(metaLim)}`;
         txt += `${nota === 0 ? ` Pela régua, ${zeroTxt}.` : ''} Meta: ${metaTxt} (precisa ${dif}).`;
       }
-      out.push({ causa: nota >= 80 ? 'ok' : ch, titulo: nota >= 80 ? 'Na meta' : { cpm: 'CPM alto (anúncio caro pra aparecer)', roas: 'ROAS baixo (pouca venda pelo investido)', custoConversa: 'Conversa cara', custoLead: 'Cadastro (lead) caro' }[ch], valor: v, fmt, nota, txt });
+      out.push({ causa: nota >= 80 ? 'ok' : ch, titulo: nota >= 80 ? 'Na meta' : { cpm: 'CPM alto (anúncio caro pra aparecer)', roas: 'ROAS baixo (pouca venda pelo investido)', custoConversa: 'Conversa cara', custoLead: 'Cadastro (lead) caro', custoPerfil: 'Visita ao perfil cara', custoInteracao: 'Interação cara', custoSite: 'Visita ao site cara' }[ch], valor: v, fmt, nota, txt });
     }
     return out;
   }
@@ -1141,6 +1147,9 @@
     roas: ['Conferir se todas as vendas do site estão sendo contadas — ROAS baixo às vezes é venda que não foi registrada.', 'Concentrar a verba nos anúncios e produtos que mais vendem.', 'Revisar com o cliente a oferta e a página para onde o anúncio leva.'],
     custoConversa: ['Conferir se a campanha é de mensagem — campanha com outro objetivo gera conversa por acaso e o custo por conversa explode.', 'Conferir se o Tipo de Relatório do card está certo (conversas).', 'Chamada clara pro WhatsApp no criativo.'],
     custoLead: ['Conferir se o formulário ou a página está registrando os cadastros.', 'Revisar público e oferta da campanha.'],
+    custoPerfil: ['Ver quais anúncios levam mais gente ao perfil e concentrar a verba neles.', 'Renovar criativos: o mesmo anúncio repetido perde força e encarece a visita.', 'Conferir se o público não está estreito demais.'],
+    custoInteracao: ['Impulsionar os posts que já engajam bem no orgânico.', 'Renovar criativos repetidos há muito tempo.'],
+    custoSite: ['Conferir se a página carrega rápido — visita que demora a carregar não é contada.', 'Concentrar a verba nos anúncios com mais visitas à página.'],
   };
   // ---- Social Media / RP Manager / Audiovisual: "por que a nota está assim" (André, 28/10/26; régua de engajamento 30/10/26) ----
   // nota de cada post = engajamento (curtidas + comentários + compartilhamentos + salvamentos ÷ seguidores × 100) na régua fixa
