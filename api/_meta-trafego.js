@@ -179,8 +179,18 @@ function janelaPadrao() {
   return { desde: d(7), ate: d(1) };
 }
 
+// resumo enxuto da última rodada (pra conferência; GET /api/hs?meta=1&ultima=1)
+const resumo = (c) => ({ cliente: c.cliente, pulado: c.pulado, tipoAtual: c.tipoAtual, tipoNovo: c.tipoNovo, gasto: c.gasto,
+  objetivos: (c.objetivos || []).map((o) => `${o.objetivo}${o.conta ? '' : '(<10%)'} ${o.pct}% ${o.valor != null ? o.valor : 'sem resultado'}`),
+  semClasse: (c.semClasse || []).length ? c.semClasse : undefined, avisos: (c.avisos || []).length ? c.avisos : undefined, gravado: c.gravado, erros: c.erros });
+
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
+  const W = require('./_wa');
+  if (req.method === 'GET' && req.query.ultima) {
+    const raw = W.redisReady() ? await W.redis(['GET', 'meta:hs:ultima']) : null;
+    return res.status(200).json(raw ? JSON.parse(raw) : { vazio: true });
+  }
   try {
     const secret = process.env.META_HS_SECRET;
     if (secret && (req.query.t || '') !== secret) return res.status(401).json({ error: 'não autorizado' });
@@ -219,7 +229,9 @@ module.exports = async (req, res) => {
     };
     await Promise.all([1, 2, 3, 4].map(worker));
     clientes.sort((a, b) => a.cliente.localeCompare(b.cliente, 'pt-BR'));
-    res.status(200).json({ modo: aplicar ? 'aplicar' : 'simular', janela: { desde, ate }, piso: PISO, total: clientes.length, clientes });
+    const out = { modo: aplicar ? 'aplicar' : 'simular', janela: { desde, ate }, piso: PISO, total: clientes.length, em: new Date().toISOString(), clientes: clientes.map(resumo) };
+    if (W.redisReady()) { try { await W.redis(['SET', 'meta:hs:ultima', JSON.stringify(out), 'EX', String(60 * 864e2)]); } catch (e) { /* só conferência */ } }
+    res.status(200).json({ ...out, detalhe: clientes });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
