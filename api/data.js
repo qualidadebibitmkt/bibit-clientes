@@ -40,6 +40,17 @@ const CF_CSAT_NOTAS = [
   '465fa81c-df60-48cb-8cab-a2aa33f1a2fc', // RP Manager (UGC/Influencer)
   '5214a872-383d-4a0b-bc6d-088c5a86bbc1', // Videomaker
 ];
+// QUEM estava em cada papel quando o CSAT foi enviado (campos de pessoa do card de envio). A nota de cada função vai pra
+// essa pessoa, não pra quem ocupa o papel hoje (André, 07/12/26: o Fabrício herdava as notas dadas ao Will e ao João).
+const CF_CSAT_PESSOA = {
+  tr: '87311103-02d3-4fe4-9883-eb06d11b35cb', // Gestor de Tráfego
+  so: 'b767dbfb-1371-4370-baee-508e67fa9ba7', // Social Media
+  rp: 'e80a5d48-4318-4629-9864-2d73a4553226', // RP Manager
+  av: 'fe5ed51e-a64c-4d78-bd9f-cf2e1f584543', // Audiovisual
+};
+const chavePessoa = (n) => String(n || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+// card enviado e sem resposta (pra "nunca respondeu CSAT" só valer quando o cliente de fato recebeu e não respondeu)
+const ENVIADO_SEM_RESPOSTA = /aguardando|descart/i;
 
 // Custom fields — space Operação
 const CF_CLIENTE = 'b8d37b88-3192-4ec7-be2e-5efac5401179';
@@ -418,8 +429,12 @@ async function calcular(req, res) {
       if (!key || key === TESTE_CLIENTE_OPTION) continue;
       const notas = CF_CSAT_NOTAS.map((id) => cfNumber(getCF(t, id))).filter((n) => n != null && n > 0);
       const nps = cfNumber(getCF(t, CF_NPS));
-      if (!notas.length && nps == null) continue; // envio sem resposta não conta
-      if (!agg.has(key)) agg.set(key, { soma: 0, n: 0, npsSoma: 0, npsN: 0, respostas: 0, ultima: 0, det: [], pp: { tr: [0, 0], so: [0, 0], rp: [0, 0], av: [0, 0] } });
+      const novoAgg = () => ({ soma: 0, n: 0, npsSoma: 0, npsN: 0, respostas: 0, semResposta: 0, ultima: 0, det: [], pp: { tr: [0, 0], so: [0, 0], rp: [0, 0], av: [0, 0] }, pes: {} });
+      if (!notas.length && nps == null) { // envio sem resposta não entra na nota, mas conta como "enviado e não respondido"
+        if (ENVIADO_SEM_RESPOSTA.test((t.status && t.status.status) || '')) { if (!agg.has(key)) agg.set(key, novoAgg()); agg.get(key).semResposta += 1; }
+        continue;
+      }
+      if (!agg.has(key)) agg.set(key, novoAgg());
       const a = agg.get(key);
       for (const nota of notas) { a.soma += nota; a.n += 1; }
       if (nps != null) { a.npsSoma += nps; a.npsN += 1; }
@@ -435,11 +450,21 @@ async function calcular(req, res) {
       // médias individuais por função (todas as respostas, não só as 12 exibidas)
       const acc = (k, v) => { if (v != null && v > 0) { a.pp[k][0] += v; a.pp[k][1] += 1; } };
       acc('tr', ntr); acc('so', nso); acc('rp', nrp); acc('av', nav);
+      // nota por PESSOA: a de cada função vai pra quem estava no campo daquele papel no card de envio
+      for (const [k, v] of [['tr', ntr], ['so', nso], ['rp', nrp], ['av', nav]]) {
+        if (v == null || v <= 0) continue;
+        for (const u of cfUsers(getCF(t, CF_CSAT_PESSOA[k]))) {
+          const pk = chavePessoa(u.name); if (!pk) continue;
+          const e = a.pes[pk] || (a.pes[pk] = { tr: [0, 0], so: [0, 0], rp: [0, 0], av: [0, 0] });
+          e[k][0] += v; e[k][1] += 1;
+        }
+      }
     }
+    const media1 = ([soma, n]) => (n ? Math.floor((soma / n) * 10 + 1e-9) / 10 : null);
     const round1 = (x) => Math.round(x * 10) / 10;
     for (const c of clients) {
       const a = agg.get(c.id);
-      c.metrics = a ? {
+      c.metrics = a && a.respostas ? {
         csat: a.n ? Math.floor((a.soma / a.n) * 10 + 1e-9) / 10 : null, // trunca: 8,96 aparece 8,9 (abaixo de 9, coerente com a faixa)
         nps: a.npsN ? round1(a.npsSoma / a.npsN) : null,
         // médias exatas pro score: a faixa vale sobre o número real (8,96 não vira 9,0 → 80 pts); arredonda só na tela
@@ -448,18 +473,22 @@ async function calcular(req, res) {
         ultimaResposta: a.ultima || null,
         detalhe: a.det.sort((x, y) => (y.q || 0) - (x.q || 0)).slice(0, 12),
         porPapel: Object.fromEntries(Object.entries(a.pp).map(([k, [soma, n]]) => [k, n ? Math.floor((soma / n) * 10 + 1e-9) / 10 : null])), // trunca: 8,96 fica 8,9 (60), não 9,0 (auditoria 27/10)
-      } : { csat: null, nps: null, respostas: 0, ultimaResposta: null, detalhe: [], porPapel: { tr: null, so: null, rp: null, av: null } };
+        // por pessoa (nome normalizado) → { tr, so, rp, av }: só as notas dadas enquanto ELA estava no papel
+        porPessoa: Object.fromEntries(Object.entries(a.pes).map(([pk, e]) => [pk, Object.fromEntries(Object.entries(e).map(([k, x]) => [k, media1(x)]))])),
+        semResposta: a.semResposta,
+      } : { csat: null, nps: null, respostas: 0, ultimaResposta: null, detalhe: [], porPapel: { tr: null, so: null, rp: null, av: null }, porPessoa: {}, semResposta: a ? a.semResposta : 0 };
     }
     // ---- CSAT - WD: nota por entrega de web (LP / Website / E-Commerce) ----
     // Só respostas (nota > 0). Tipo da entrega vem do nome: "CSAT - <tipo> - <cliente> - <contato>".
     const wdAgg = new Map();
+    const wdSemResp = new Map();
     for (const t of wdTasks) {
       const nota = cfNumber(getCF(t, CF_CSAT_WD));
-      if (nota == null || nota <= 0) continue;
       const cli = cfDropdown(getCF(t, CF_CLIENTE));
       let key = cli ? cli.id : null;
       if (!key) { const m = matcher(t.name); if (m) key = m.id; }
       if (!key || key === TESTE_CLIENTE_OPTION) continue;
+      if (nota == null || nota <= 0) { if (/aguardando/i.test((t.status && t.status.status) || '')) wdSemResp.set(key, (wdSemResp.get(key) || 0) + 1); continue; }
       const tipo = (String(t.name || '').split(' - ')[1] || '').trim() || null;
       const q = Number(t.date_closed) || Number(t.date_done) || Number(t.date_updated) || null;
       if (!wdAgg.has(key)) wdAgg.set(key, []);
@@ -468,7 +497,7 @@ async function calcular(req, res) {
     for (const c of clients) {
       const e = (wdAgg.get(c.id) || []).sort((x, y) => (y.q || 0) - (x.q || 0));
       const media = e.length ? Math.floor((e.reduce((s, x) => s + x.nota, 0) / e.length) * 10 + 1e-9) / 10 : null; // trunca como as outras funções
-      c.metrics.wd = { nota: media, respostas: e.length, ultimaResposta: e[0] ? e[0].q : null, entregas: e };
+      c.metrics.wd = { nota: media, respostas: e.length, semResposta: wdSemResp.get(c.id) || 0, ultimaResposta: e[0] ? e[0].q : null, entregas: e };
       c.metrics.porPapel.wd = media;
     }
 

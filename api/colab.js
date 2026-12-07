@@ -97,7 +97,11 @@ function medida(k, c, a, tasksOf) {
     const pp = (c.metrics && c.metrics.porPapel) || {}; const t = c.team || {};
     const em = (l) => (l || []).some((x) => pid(x) === a.id);
     const papel = em(t.trafego) ? 'tr' : em(t.social) ? 'so' : em(t.rp) ? 'rp' : em(t.audiovisual) ? 'av' : em(t.webdesign) ? 'wd' : null; // wd = CSAT - WD (por entrega)
-    const v = papel && pp[papel] != null && pp[papel] > 0 ? pp[papel] : null;
+    // a nota é a que o cliente deu a ESTA pessoa (quem estava no papel no card de envio), não ao papel (André, 07/12/26);
+    // web designer: só o CSAT - WD dela
+    const minhas = papel && papel !== 'wd' ? notasDaPessoa(c, a) : null;
+    const nota = papel === 'wd' ? pp.wd : minhas ? minhas[papel] : null;
+    const v = nota != null && nota > 0 ? nota : null;
     if (v == null) return null;
     const PAP = { tr: 'tráfego', so: 'social', rp: 'RP', av: 'audiovisual', wd: 'web design' };
     return { valor: v, lacuna: Math.max(0, 9 - v), cls: cls(k, v), txt: `nota ${fmtNota(v)} ao ${PAP[papel]} no CSAT`, papel: PAP[papel] };
@@ -124,6 +128,17 @@ function medida(k, c, a, tasksOf) {
     return { valor: v, lacuna: Math.max(0, 70 - v), cls: cls(k, v), txt: `${ps.msgs} msg em ${ps.diasAtivos} dia${ps.diasAtivos === 1 ? '' : 's'} · ${ps.respostas} resposta${ps.respostas === 1 ? '' : 's'}${ps.respostas ? ` (${ps.respostas2h} em até 2h úteis)` : ''}`, lentas: ps.respostas - ps.respostas2h, respostas: ps.respostas };
   }
   return null;
+}
+
+// notas de CSAT dadas a esta pessoa no cliente (data.js grava por nome normalizado de quem estava no papel)
+function notasDaPessoa(c, a) {
+  const pp = (c.metrics && c.metrics.porPessoa) || {};
+  return pp[norm(a.p && a.p.name)] || pp[norm(a.id)] || null;
+}
+// papel da pessoa no cliente (mesma ordem de prioridade da medida)
+function papelDe(c, id) {
+  const t = c.team || {}; const em = (l) => (l || []).some((x) => pid(x) === id);
+  return em(t.trafego) ? 'tr' : em(t.social) ? 'so' : em(t.rp) ? 'rp' : em(t.audiovisual) ? 'av' : em(t.webdesign) ? 'wd' : null;
 }
 
 // ação sugerida (regra fixa, Falconi: fato → ação)
@@ -183,7 +198,11 @@ function pontosCliente(c, id) {
   // campanha parada é assunto de tráfego: só aparece pra quem é do tráfego no cliente
   const doTrafego = ((c.team && c.team.trafego) || []).some((x) => pid(x) === id);
   if (doTrafego && c.campanha && c.campanha.rodando === false) p.push('sem campanha rodando');
-  if (!c.metrics || !c.metrics.respostas) p.push('nunca respondeu CSAT');
+  // CSAT (André, 07/12/26): cada um vê só o CSAT que é dele — a web designer, o CSAT da Web; os demais, o mensal.
+  // Só marca quando o cliente RECEBEU e não respondeu; cliente novo que ainda não recebeu o 1º CSAT não é pendência.
+  const m = c.metrics || {};
+  if (papelDe(c, id) === 'wd') { if (m.wd && !m.wd.respostas && m.wd.semResposta) p.push('não respondeu o CSAT da web'); }
+  else if (!m.respostas && m.semResposta) p.push('nunca respondeu CSAT');
   if (c.contato && c.contato.resumo && ALERTA_RX.test(c.contato.resumo)) p.push('sinal de alerta no WhatsApp');
   if (stKey(c) === 'atrasado') p.push('pagamento atrasado');
   if (stKey(c) === 'encerramento') p.push('em encerramento');

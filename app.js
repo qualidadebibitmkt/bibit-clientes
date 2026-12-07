@@ -174,7 +174,8 @@
   // olha a FRENTE de tráfego — desde 22/10 a nota do pilar é o Resultado (média com conteúdo), não só o tráfego
   const campCarencia = (c) => semCampanha(c) && c.healthScore?.pilares?.trafego?.frentes?.trafego?.nota !== 0;
   const campEfeito = (c) => (campCarencia(c) ? 'em carência (7 dias) — tráfego fora do score' : 'tráfego zerado no score');
-  const nuncaCSAT = (c) => (!c.metrics || !c.metrics.respostas) && stKeyOf(c) !== 'briefing';
+  // só quando o cliente recebeu e não respondeu — cliente novo que ainda não recebeu o 1º CSAT não conta (André, 07/12/26)
+  const nuncaCSAT = (c) => !!c.metrics && !c.metrics.respostas && !!c.metrics.semResposta && stKeyOf(c) !== 'briefing';
   function maduroDe(c) {
     const st = streakDe(c);
     const csat = c.metrics ? c.metrics.csat : null;
@@ -1234,7 +1235,12 @@
       const em = (lista) => (lista || []).some((x) => String(x.id || x.name) === pessoa);
       // web designer (23/10/26): a nota vem do CSAT - WD, enviado após cada entrega de web (LP, Website, E-Commerce)
       const papel = em(t.trafego) ? 'tr' : em(t.social) ? 'so' : em(t.rp) ? 'rp' : em(t.audiovisual) ? 'av' : em(t.webdesign) ? 'wd' : null;
-      const v = papel && pp[papel] != null && pp[papel] > 0 ? pp[papel] : null;
+      // nota dada a ESTA pessoa (quem estava no papel no card de envio), não ao papel (André, 07/12/26)
+      const nomeP = ((Object.values(t).flat().find((x) => x && String(x.id || x.name) === pessoa)) || {}).name || pessoa;
+      const chaveP = String(nomeP).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+      const minhas = papel && papel !== 'wd' ? ((c.metrics && c.metrics.porPessoa) || {})[chaveP] : null;
+      const nota = papel === 'wd' ? pp.wd : minhas ? minhas[papel] : null;
+      const v = nota != null && nota > 0 ? nota : null;
       if (v == null) return null;
       const PAP = { tr: 'Tráfego Pago', so: 'Social Media', rp: 'RP Manager', av: 'Audiovisual', wd: 'Web Design' };
       const cls = v >= 9 ? 'g' : v >= 8 ? 'y' : 'r';
