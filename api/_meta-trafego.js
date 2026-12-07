@@ -97,9 +97,10 @@ let cotacaoCache = null;
 async function cotacao(moeda) {
   if (moeda === 'BRL') return 1;
   if (cotacaoCache && cotacaoCache[moeda]) return cotacaoCache[moeda];
-  const r = await fetch(`https://economia.awesomeapi.com.br/json/last/${moeda}-BRL`);
-  const j = await r.json();
-  const v = num(j[`${moeda}BRL`] && j[`${moeda}BRL`].bid);
+  let v = 0;
+  try { const j = await (await fetch(`https://economia.awesomeapi.com.br/json/last/${moeda}-BRL`)).json(); v = num(j[`${moeda}BRL`] && j[`${moeda}BRL`].bid); } catch (e) { /* tenta a próxima */ }
+  if (!v) { try { const j = await (await fetch(`https://open.er-api.com/v6/latest/${moeda}`)).json(); v = num(j.rates && j.rates.BRL); } catch (e) { /* idem */ } }
+  if (!v) { try { const j = await (await fetch(`https://api.frankfurter.app/latest?from=${moeda}&to=BRL`)).json(); v = num(j.rates && j.rates.BRL); } catch (e) { /* idem */ } }
   if (!v) throw new Error(`sem cotação ${moeda}-BRL`);
   cotacaoCache = { ...(cotacaoCache || {}), [moeda]: v };
   return v;
@@ -158,7 +159,13 @@ async function tarefasGrowth(token) {
   return out;
 }
 const cfVal = (task, id) => { const f = (task.custom_fields || []).find((x) => x.id === id); return f ? f.value : undefined; };
-const tipoAtualDe = (task) => { const v = cfVal(task, CF.tipo); return Object.keys(OPC_TIPO).find((k) => OPC_TIPO[k] === v || String(v) === String(OPC_TIPO[k])) || null; };
+// dropdown vem como orderindex (número) na lista de tarefas — traduz pelas opções do próprio campo
+const tipoAtualDe = (task) => {
+  const f = (task.custom_fields || []).find((x) => x.id === CF.tipo);
+  if (!f || f.value == null || f.value === '') return null;
+  const op = ((f.type_config && f.type_config.options) || []).find((o) => o.id === f.value || String(o.orderindex) === String(f.value));
+  return op ? String(op.name).toLowerCase() : null;
+};
 
 // valores a gravar: métrica de cada objetivo ATIVO; os demais = 0 ("sem dado", convenção do painel).
 // CPM: se reconhecimento é objetivo, o CPM dele; senão o CPM geral da conta (só informativo / sinal de investimento).
@@ -219,7 +226,8 @@ module.exports = async (req, res) => {
           const erros = [];
           for (const g of w) {
             const atual = cfVal(t, g.id);
-            if (g.campo !== 'atualizado' && atual != null && String(atual) === String(g.value)) continue;
+            if (g.campo === 'tipo' && item.tipoAtual === r.tipo) continue;
+            if (g.campo !== 'atualizado' && g.campo !== 'tipo' && atual != null && String(atual) === String(g.value)) continue;
             try { await cu(`/task/${t.id}/field/${g.id}`, cuToken, { method: 'POST', body: JSON.stringify({ value: g.value }) }); } catch (e) { erros.push(`${g.campo}: ${e.message}`); }
           }
           item.gravado = !erros.length; if (erros.length) item.erros = erros;
