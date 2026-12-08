@@ -84,7 +84,9 @@ function tokenOk(req) {
 // campo WhatsApp) e pelo nome completo de quem está nesse cadastro. Antes era pelo primeiro nome ("gabriela", "will"…),
 // o que transformava contato do cliente com o mesmo nome em Bibit e deixava gente nova da Bibit (Rômulo) como cliente.
 const EQUIPE_RX = /bibit|webdesigner|gestor de tr[aá]fego|head marketing/i;
-const NOMES_CASA = ['bruno serra', 'andre guedes', 'gabriela coelho', 'rafaela', 'michelle', 'daniel bomtempo', 'willian pereira', 'will - ', 'joao ribas', 'romulo alcantra']; // reserva, só nome completo
+const NOMES_CASA = ['bruno serra', 'andre guedes', 'gabriela coelho', 'rafaela', 'michelle', 'daniel bomtempo', 'willian pereira', 'will - ', 'will head marketing', 'joao ribas', 'romulo alcantra']; // reserva, só nome completo
+// 'will head marketing' (08/12/26): o Will tirou o traço do nome no WhatsApp e o card dele no Time - Operação está sem
+// WhatsApp — de 10/11 a 07/12 ele entrou como [CLIENTE] em todos os grupos (presença, pedidos e alertas errados)
 const normNome = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
 const ult4 = (x) => String(x || '').replace(/\D/g, '').slice(-4);
 const RH_LIST = '901713574991'; // Time - Operação
