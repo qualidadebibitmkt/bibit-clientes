@@ -58,7 +58,9 @@ function equipeDe(c) {
 }
 
 // dias úteis (BRT) entre dois instantes
-// conta por DIA do calendário (não por blocos de 24h): do dia seguinte ao de a até o dia de b, seg–sex fora feriado nacional
+// conta só dias INTEIROS: do dia seguinte ao de a até a VÉSPERA do dia de b, seg–sex fora feriado nacional.
+// André (10/12/26): o dia em que a equipe escreveu não conta, e o dia da rodada (manhã) também não —
+// antes contava hoje e o "grupo parado" disparava com 2 dias úteis de silêncio (caso Camaleon).
 function diasUteis(a, b) {
   const dia = (t) => new Date(t - 3 * 3600 * 1000).toISOString().slice(0, 10);
   let n = 0;
@@ -66,7 +68,7 @@ function diasUteis(a, b) {
   for (let d = new Date(dia(a) + 'T12:00:00Z'); ;) {
     d.setUTCDate(d.getUTCDate() + 1);
     const iso = d.toISOString().slice(0, 10);
-    if (iso > fim) break;
+    if (iso >= fim) break;
     const dow = d.getUTCDay();
     if (dow >= 1 && dow <= 5 && !(wa.FERIADOS && wa.FERIADOS.has(iso))) n++;
   }
