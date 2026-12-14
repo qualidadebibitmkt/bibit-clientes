@@ -145,23 +145,9 @@ function satisfacaoDe(c, pend, agora) {
     travadoNoEnvio: pend.some((p) => p.status === 'dia do envio'), aguardandoResposta: pend.some((p) => p.status === 'aguardando resposta'),
   };
   if (!o.respostas) { o.teto = 100; o.comoChegar = 'sem nenhuma resposta ainda: a primeira resposta com nota 10 em tudo põe o pilar em 100'; return o; }
-  if (!completo || !notas.length) { o.teto = null; return o; }
-  // próxima resposta toda 10: quantas faltam pra média chegar a 9 (pilar 80)? 100 só com média 10 exata, ou seja, sem nenhuma nota abaixo de 10 no histórico
-  const porResp = Math.max(1, Math.round(notas.length / o.respostas));
-  const soma = notas.reduce((a, b) => a + b, 0);
-  let k = 0; while ((soma + 10 * porResp * k) / (notas.length + porResp * k) < 9 - 1e-9 && k < 60) k++;
-  const csatTeto = notas.every((n) => n >= 10) ? 100 : 80;
-  const npsSoma = npsN.reduce((a, b) => a + b, 0);
-  let kn = 0; if (npsN.length) while ((npsSoma + 10 * kn) / (npsN.length + kn) < 9 - 1e-9 && kn < 60) kn++;
-  const npsTeto = !npsN.length ? null : npsN.every((n) => n >= 10) ? 100 : 80;
-  o.respostasNota10ParaMedia9 = Math.max(k, kn);
-  o.teto = npsTeto == null ? csatTeto : Math.round((csatTeto + npsTeto) / 2);
-  o.tetoProximaResposta = (() => { // nota do pilar se a PRÓXIMA resposta vier 10 em tudo
-    const cs = HS.notaFaixa((soma + 10 * porResp) / (notas.length + porResp), HS.FAIXAS.csat);
-    const np = npsN.length ? HS.notaFaixa((npsSoma + 10) / (npsN.length + 1), HS.FAIXAS.csat) : null;
-    return np == null ? cs : Math.round((cs + np) / 2);
-  })();
-  if (o.teto < 100) o.comoChegar = 'a média é de todas as respostas do cliente: com nota abaixo de 10 no histórico, o máximo do pilar é ' + o.teto;
+  // REGRA (André, 14/12/26): vale a ÚLTIMA resposta do cliente — a próxima resposta com 10 em tudo põe o pilar em 100
+  o.teto = 100; o.tetoProximaResposta = 100; o.respostasNota10ParaMedia9 = o.nota != null && o.nota >= 80 ? 0 : 1;
+  if (o.nota != null && o.nota < 100) o.comoChegar = 'vale a última resposta do cliente: a próxima resposta com nota 10 em tudo põe o pilar em 100';
   return o;
 }
 

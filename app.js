@@ -613,7 +613,7 @@
       if (k === 'trafego') det = resultadoFrentesHTML(c, p, fmtV); // Resultado: uma linha por área do cliente (André, 26/10/26)
       if (k === 'satisfacao') {
         const cs = p.detalhe?.csat, np = p.detalhe?.nps;
-        det = cs == null && np == null ? '<span class="hs-regua">o cliente ainda não respondeu a pesquisa de satisfação (CSAT/NPS) — não pesa</span>' : `Pesquisa de satisfação: CSAT ${fmtNota(cs)} · NPS ${fmtNota(np)} <span class="hs-regua">(notas de 0 a 10)</span>`;
+        det = cs == null && np == null ? '<span class="hs-regua">o cliente ainda não respondeu a pesquisa de satisfação (CSAT/NPS) — não pesa</span>' : `Pesquisa de satisfação: CSAT ${fmtNota(cs)} · NPS ${fmtNota(np)} <span class="hs-regua">(última resposta do cliente · notas de 0 a 10)</span>`;
       }
       if (k === 'produtividade') {
         const sp = c.tarefas30d?.semPrazo ?? tasksOf(c.id).filter((t) => isOpen(t) && !t.dueDate).length;
@@ -793,7 +793,7 @@
       <div class="csat-wrap"><table class="csat-table">
         <thead><tr><th>Quando</th><th>Tráfego Pago</th><th>Social Media</th><th>RP Manager</th><th>Audiovisual</th><th>NPS</th></tr></thead>
         <tbody>${rows}</tbody>
-        <tfoot><tr><td>Média da função</td><td>${nf(pp.tr)}</td><td>${nf(pp.so)}</td><td>${nf(pp.rp)}</td><td>${nf(pp.av)}</td><td>${nf(m.nps)}</td></tr></tfoot>
+        <tfoot><tr><td>Vale no Health Score (última nota)</td><td>${nf(pp.tr)}</td><td>${nf(pp.so)}</td><td>${nf(pp.rp)}</td><td>${nf(pp.av)}</td><td>${nf(m.nps)}</td></tr></tfoot>
       </table></div>${csatWdHTML(m)}`;
   }
 
@@ -1023,7 +1023,7 @@
       <div class="hs-regras">
         <div><b>Pesos</b> Resultado 30 · Satisfação 25 · Relacionamento 25 · Produtividade 20 (matriz de 21/10/26) — pilar sem dado não zera o cliente: os pesos redistribuem entre os disponíveis (mínimo 2 pilares pra emitir flag).</div>
         <div><b>Resultado</b> todas as áreas da operação, em média simples das frentes com dado: <u>tráfego</u> + <u>conteúdo por área</u> (Social Media, Audiovisual e RP Manager: engajamento médio dos posts dos últimos 30 dias, medido 7 dias após publicar — uma métrica só: <u>curtidas + comentários + compartilhamentos + salvamentos ÷ seguidores do perfil × 100</u>, em régua fixa por área, igual pra todos os clientes: <b>Social Media</b> (estático) abaixo de 0,5% → 0 · 0,5–1% → 40 · 1–2% → 60 · 2–3% → 80 · 3% ou mais → 100; <b>Audiovisual e RP</b> (vídeo e UGC) abaixo de 1% → 0 · 1–2% → 40 · 2–3% → 60 · 3–5% → 80 · 5% ou mais → 100 — regra do André, 30/10/26). A frente de tráfego é a última semana do Reportei, pela métrica do objetivo (Tipo de Relatório): e-commerce → ROAS · reconhecimento → CPM · conversas → custo por conversa · leads → custo por lead · completo → média das frentes. Cada métrica vira pontos por faixa fixa (100 · 80 · 60 · 40 · 0): ROAS ≥ 7x · 5–6,9 · 3,5–4,9 · 2,5–3,49 · &lt; 2,5 — CPM ≤ R$ 4 · 4,1–6 · 6,1–8 · 8,1–11,9 · ≥ 12 — custo por conversa ≤ R$ 3 · 3,1–5 · 5,1–7 · 7,1–9,99 · ≥ 10 — custo por lead ≤ R$ 10 · 10–15 · 15–20 · 20–30 · ≥ 30. Objetivo com investimento e sem resultado = 0.</div>
-        <div><b>Satisfação</b> CSAT (e NPS, quando houver) na escala 0–10, por faixa fixa: 10 → 100 pontos · 9–9,9 → 80 · 8–8,9 → 60 · 7–7,9 → 40 · abaixo de 7 → 0.</div>
+        <div><b>Satisfação</b> vale a última resposta do cliente (quem nunca respondeu não entra na média) — CSAT (e NPS, quando houver) na escala 0–10, por faixa fixa: 10 → 100 pontos · 9–9,9 → 80 · 8–8,9 → 60 · 7–7,9 → 40 · abaixo de 7 → 0.</div>
         <div><b>Produtividade</b> tarefas no prazo ÷ tarefas (abertas + concluídas nos últimos 30 dias); conta abertas vencidas e concluídas fora do prazo. Por faixa fixa: 100% → 100 pontos · 95–99,9 → 80 · 90–94,9 → 60 · 85–89,9 → 40 · abaixo de 85 → 0.</div>
         <div><b>Relacionamento</b> nota de engajamento do cliente, calculada todo dia (22h) sobre os últimos 7 dias do grupo de WhatsApp: a IA só extrai os fatos (pedidos da Bibit e se foram respondidos, iniciativas, tom, alertas) e a nota sai por fórmula — Presença 20 (dias com mensagem do cliente: 4+ → 20 · 3 → 15 · 2 → 10 · 1 → 5) · Responsividade 20 (% de pedidos vencidos respondidos: 100% → 20 · ≥90 → 15 · ≥80 → 10 · ≥70 → 5; sem pedido = não conta) · Iniciativa 20 (4+ → 20 · 3 → 15 · 2 → 10 · 1 → 5) · Tom 40 (elogio 40 · cordial 30 · neutro 20 · insatisfação 10 · grave 0). Critério que não se aplica tem o peso dividido entre os outros. Limites: 7 dias sem mensagem do cliente → máx. 40 · reclamação grave não resolvida → máx. 30 · ameaça de cancelamento → máx. 20. Classificação: ≥90 excelente · 80–89 engajado · 60–79 morno · 40–59 baixo · &lt;40 crítico.</div>
         <div><b>Flag</b> ≥ ${FLAG_FAIXAS.green} Green Flag · ${FLAG_FAIXAS.yellow}–${FLAG_FAIXAS.green - 1} Yellow Flag · &lt; ${FLAG_FAIXAS.yellow} Red Flag (régua de 25/09/26). Gravada no Growth toda segunda 9h45; o painel mostra o score ao vivo.</div>
@@ -1053,7 +1053,7 @@
   // corte por tipo de campanha (tráfego) ou por colaborador (satisfação, produtividade, contato).
   const METAS_PILAR = {
     trafego:       { lbl: 'Resultado',     meta: 70, unid: 'pts', desc: 'nota do pilar ≥ 70 (fora da faixa vermelha) — média das frentes com dado: tráfego (faixa fixa da métrica do objetivo: ROAS, CPM, custo por conversa ou por lead) e conteúdo por área (Social Media, Audiovisual e RP Manager: engajamento dos posts — curtidas + comentários + compartilhamentos + salvamentos ÷ seguidores — na régua fixa da área)' },
-    satisfacao:    { lbl: 'Satisfação',    meta: 9,  unid: '',    desc: 'CSAT ≥ 9 (escala 0–10 do Typeform) — 10 vale 100 pontos, 9–9,9 vale 80; 8–8,9 amarelo (60); 7–7,9 vermelho (40); abaixo de 7 zera' },
+    satisfacao:    { lbl: 'Satisfação',    meta: 9,  unid: '',    desc: 'CSAT ≥ 9 na última resposta do cliente (escala 0–10 do Typeform) — 10 vale 100 pontos, 9–9,9 vale 80; 8–8,9 amarelo (60); 7–7,9 vermelho (40); abaixo de 7 zera' },
     produtividade: { lbl: 'Produtividade', meta: 95, unid: '%',   desc: 'tarefas no prazo ≥ 95% — conta abertas vencidas e concluídas fora do prazo nos últimos 30 dias (mesma regra do pilar do score); tarefa com a etiqueta "fora da produtividade" no ClickUp (atraso que não foi da equipe, como falha da automação de post) não entra na conta; 100% vale 100 pontos, 95–99,9 vale 80' },
     contato:       { lbl: 'Relacionamento', meta: 70, unid: 'pts', desc: 'nota de engajamento do cliente ≥ 70 — calculada todo dia sobre os últimos 7 dias do grupo de WhatsApp (presença 20 · responsividade 20 · iniciativa 20 · tom 40); 50–69 amarelo; abaixo de 50 vermelho' },
   };
@@ -1450,7 +1450,7 @@
       const acc = { tr: [], so: [], rp: [], av: [], wd: [] };
       for (const c of filtrados) { const pp = (c.metrics && c.metrics.porPapel) || {}; for (const p of Object.keys(acc)) if (pp[p] != null && pp[p] > 0) acc[p].push(pp[p]); }
       const rows = Object.keys(acc).filter((p) => acc[p].length).map((p) => { const v = acc[p].reduce((a, b) => a + b, 0) / acc[p].length; return { p, v, n: acc[p].length }; }).sort((a, b) => a.v - b.v);
-      if (rows.length) porPessoa = `<p class="eyebrow">Por função <span class="hs-hist-info">média das notas que o cliente dá a cada papel no CSAT${filtroLbl ? ' · ' + esc(filtroLbl) : ''}</span></p>
+      if (rows.length) porPessoa = `<p class="eyebrow">Por função <span class="hs-hist-info">média, entre os clientes, da última nota que cada um deu a cada papel no CSAT${filtroLbl ? ' · ' + esc(filtroLbl) : ''}</span></p>
         <div class="hs-table-wrap"><table class="hs-table"><thead><tr><th>Função</th><th class="r">Média</th><th class="r">Clientes avaliados</th><th class="r">Falta</th></tr></thead><tbody>${rows.map((r) => `<tr><td class="hs-td-cli"><span>${PAP[r.p]}</span></td><td class="hs-td ${r.v >= 9 ? 'g' : r.v >= 8 ? 'y' : 'r'}">${fmtNota(r.v)}</td><td class="hs-td">${r.n}</td><td class="hs-td">${r.v >= 9 ? '<span class="g">na meta</span>' : fmtNota(9 - r.v)}</td></tr>`).join('')}</tbody></table></div>`;
     }
     if (k === 'trafego' && FR !== 'trafego' && com.length) {

@@ -179,6 +179,7 @@ function notaTrafego(tipo, hs, ctx) {
 // ---- Pilar SATISFAÇÃO (CSAT + NPS, 0–10) --------------------------------
 // Faixa fixa: 10 → 100 · 9–9,9 → 80 · 8–8,9 → 60 · 7–7,9 → 40 · <7 → 0.
 // NPS (quando houver) usa a mesma régua; nota do pilar = média de CSAT e NPS.
+// Desde 14/12/26 o CSAT e o NPS que chegam aqui são os da ÚLTIMA resposta do cliente (data.js), não a média de todas.
 const notaNota10 = (n) => notaFaixa(n, FAIXAS.csat);
 function notaSatisfacao(csat, nps) {
   const partes = [notaNota10(csat), notaNota10(nps)].filter((x) => x != null);

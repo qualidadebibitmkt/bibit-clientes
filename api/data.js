@@ -422,8 +422,10 @@ async function calcular(req, res) {
     }
 
     // ---- métricas por cliente (CSAT - Envios): mesma regra do painel da operação ----
-    // CSAT: média das notas preenchidas (>0) de todas as respostas do cliente.
-    // NPS: média do "NPS Geral" das respostas que têm a nota. Fórmulas do ClickUp não são usadas.
+    // REGRA (André, 14/12/26): vale a ÚLTIMA RESPOSTA do cliente — não mais a média de todas (supera 07/12/26).
+    // CSAT: média das notas preenchidas (>0) da resposta mais recente. NPS: o "NPS Geral" dessa mesma resposta.
+    // Quem nunca respondeu fica sem nota (não entra na média da carteira). Fórmulas do ClickUp não são usadas.
+    // Por função e por pessoa: a nota mais recente que o cliente deu àquele papel / àquela pessoa.
     const agg = new Map(); // clienteOptionId -> { soma, n, npsSoma, npsN, respostas, ultima }
     for (const t of csatTasks) {
       const cli = cfDropdown(getCF(t, CF_CLIENTE));
@@ -435,7 +437,7 @@ async function calcular(req, res) {
       if (!key || key === TESTE_CLIENTE_OPTION) continue;
       const notas = CF_CSAT_NOTAS.map((id) => cfNumber(getCF(t, id))).filter((n) => n != null && n > 0);
       const nps = cfNumber(getCF(t, CF_NPS));
-      const novoAgg = () => ({ soma: 0, n: 0, npsSoma: 0, npsN: 0, respostas: 0, semResposta: 0, ultima: 0, det: [], pp: { tr: [0, 0], so: [0, 0], rp: [0, 0], av: [0, 0] }, pes: {} });
+      const novoAgg = () => ({ soma: 0, n: 0, npsSoma: 0, npsN: 0, respostas: 0, semResposta: 0, ultima: 0, det: [], pp: { tr: [0, 0], so: [0, 0], rp: [0, 0], av: [0, 0] }, pes: {}, ult: null, ppU: {}, pesU: {} });
       if (!notas.length && nps == null) { // envio sem resposta não entra na nota, mas conta como "enviado e não respondido"
         if (ENVIADO_SEM_RESPOSTA.test((t.status && t.status.status) || '')) { if (!agg.has(key)) agg.set(key, novoAgg()); agg.get(key).semResposta += 1; }
         continue;
@@ -450,12 +452,15 @@ async function calcular(req, res) {
       // conclui o card. Usamos a conclusão; fallback: última atualização; nunca a criação.
       const created = Number(t.date_closed) || Number(t.date_done) || Number(t.date_updated) || Number(t.date_created) || 0;
       if (created > a.ultima) a.ultima = created;
+      if (!a.ult || created >= a.ult.q) a.ult = { q: created, notas, nps: nps ?? null }; // a resposta mais recente é a que vale
       // detalhe da resposta: notas por papel, na ordem dos campos (tráfego, social, rp, av)
       const [ntr, nso, nrp, nav] = CF_CSAT_NOTAS.map((id) => cfNumber(getCF(t, id)));
       a.det.push({ q: created || null, tr: ntr, so: nso, rp: nrp, av: nav, nps: nps ?? null });
       // médias individuais por função (todas as respostas, não só as 12 exibidas)
       const acc = (k, v) => { if (v != null && v > 0) { a.pp[k][0] += v; a.pp[k][1] += 1; } };
       acc('tr', ntr); acc('so', nso); acc('rp', nrp); acc('av', nav);
+      // última nota de cada função (a mais recente em que o cliente avaliou aquele papel)
+      for (const [k, v] of [['tr', ntr], ['so', nso], ['rp', nrp], ['av', nav]]) if (v != null && v > 0 && (!a.ppU[k] || created >= a.ppU[k].q)) a.ppU[k] = { q: created, v };
       // nota por PESSOA: a de cada função vai pra quem estava no campo daquele papel no card de envio
       for (const [k, v] of [['tr', ntr], ['so', nso], ['rp', nrp], ['av', nav]]) {
         if (v == null || v <= 0) continue;
@@ -463,6 +468,8 @@ async function calcular(req, res) {
           const pk = chavePessoa(u.name); if (!pk) continue;
           const e = a.pes[pk] || (a.pes[pk] = { tr: [0, 0], so: [0, 0], rp: [0, 0], av: [0, 0] });
           e[k][0] += v; e[k][1] += 1;
+          const eu = a.pesU[pk] || (a.pesU[pk] = {});
+          if (!eu[k] || created >= eu[k].q) eu[k] = { q: created, v }; // última nota dada a ESTA pessoa neste papel
         }
       }
     }
@@ -470,17 +477,20 @@ async function calcular(req, res) {
     const round1 = (x) => Math.round(x * 10) / 10;
     for (const c of clients) {
       const a = agg.get(c.id);
+      const u = a && a.ult ? a.ult : null; // última resposta
+      const uCsat = u && u.notas.length ? u.notas.reduce((x, y) => x + y, 0) / u.notas.length : null;
+      const uNps = u ? u.nps : null;
       c.metrics = a && a.respostas ? {
-        csat: a.n ? Math.floor((a.soma / a.n) * 10 + 1e-9) / 10 : null, // trunca: 8,96 aparece 8,9 (abaixo de 9, coerente com a faixa)
-        nps: a.npsN ? round1(a.npsSoma / a.npsN) : null,
-        // médias exatas pro score: a faixa vale sobre o número real (8,96 não vira 9,0 → 80 pts); arredonda só na tela
-        csatExato: a.n ? a.soma / a.n : null, npsExato: a.npsN ? a.npsSoma / a.npsN : null,
+        csat: uCsat != null ? Math.floor(uCsat * 10 + 1e-9) / 10 : null, // trunca: 8,96 aparece 8,9 (abaixo de 9, coerente com a faixa)
+        nps: uNps != null ? round1(uNps) : null,
+        // valores exatos pro score: a faixa vale sobre o número real (8,96 não vira 9,0 → 80 pts); arredonda só na tela
+        csatExato: uCsat, npsExato: uNps,
         respostas: a.respostas,
         ultimaResposta: a.ultima || null,
         detalhe: a.det.sort((x, y) => (y.q || 0) - (x.q || 0)).slice(0, 12),
-        porPapel: Object.fromEntries(Object.entries(a.pp).map(([k, [soma, n]]) => [k, n ? Math.floor((soma / n) * 10 + 1e-9) / 10 : null])), // trunca: 8,96 fica 8,9 (60), não 9,0 (auditoria 27/10)
-        // por pessoa (nome normalizado) → { tr, so, rp, av }: só as notas dadas enquanto ELA estava no papel
-        porPessoa: Object.fromEntries(Object.entries(a.pes).map(([pk, e]) => [pk, Object.fromEntries(Object.entries(e).map(([k, x]) => [k, media1(x)]))])),
+        porPapel: Object.fromEntries(Object.keys(a.pp).map((k) => [k, a.ppU[k] ? a.ppU[k].v : null])), // última nota dada a cada função
+        // por pessoa (nome normalizado) → { tr, so, rp, av }: a última nota dada enquanto ELA estava no papel
+        porPessoa: Object.fromEntries(Object.keys(a.pes).map((pk) => [pk, Object.fromEntries(['tr', 'so', 'rp', 'av'].map((k) => [k, a.pesU[pk] && a.pesU[pk][k] ? a.pesU[pk][k].v : null]))])),
         semResposta: a.semResposta,
       } : { csat: null, nps: null, respostas: 0, ultimaResposta: null, detalhe: [], porPapel: { tr: null, so: null, rp: null, av: null }, porPessoa: {}, semResposta: a ? a.semResposta : 0 };
     }
