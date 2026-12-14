@@ -41,7 +41,8 @@ const diaBR = (ms) => new Intl.DateTimeFormat('en-CA', { timeZone: BRT, year: 'n
 // Will (Head/Estrategista) saiu do Ranking em 26/10/26 — decisão do André ("ele não faz mais parte").
 // 16/11/26: ele voltou a aparecer porque o nome no ClickUp mudou de "Willian Pereira" pra "Will Pereira" — a lista cobre os dois.
 // 18/11/26: João Ribas (Social Media) saiu da Bibit em 17/11 — fora do ranking de hoje e dos meses (o Fabrício assumiu).
-const FORA = ['gabriel beltrao', 'gabriel beltrão', 'joao ribas', 'michelle luiza', 'michelle', 'willian pereira', 'willian', 'will pereira', 'will'];
+// 14/12/26: Rômulo Alcantra (Videomaker) saiu da Bibit — fora do ranking de hoje e dos meses (cobre as grafias que o nome dele já teve no ClickUp).
+const FORA = ['gabriel beltrao', 'gabriel beltrão', 'joao ribas', 'romulo alcantra', 'romulo alcantara', 'michelle luiza', 'michelle', 'willian pereira', 'willian', 'will pereira', 'will'];
 const fora = (nome) => { const n = norm(nome); return FORA.some((x) => n === norm(x) || n.startsWith(norm(x) + ' ')); };
 
 // Mesma pessoa com nomes diferentes nas fotos (o painel identifica a pessoa pelo nome do ClickUp; quando o nome muda,

@@ -250,7 +250,7 @@
   // Colaborador ATIVO = está na Equipe (ou num papel) de algum cliente da adega e não saiu da Bibit.
   // Clicar mostra só os projetos em que a pessoa está envolvida. O Head (Will) NÃO vira chip (André, 03/12/26);
   // quem saiu (Beltrão, João Ribas) não vira chip mesmo que ainda esteja em algum card do ClickUp.
-  const SAIRAM = ['gabriel beltrao', 'joao ribas'];
+  const SAIRAM = ['gabriel beltrao', 'joao ribas', 'romulo alcantra', 'romulo alcantara']; // Rômulo (videomaker) saiu em dez/26
   const saiuDaBibit = (nome) => { const n = String(nome || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim(); return SAIRAM.some((x) => n === x || n.startsWith(x + ' ')); };
   function envolvidosDe(c) {
     const seen = new Set(); const out = [];
@@ -1304,7 +1304,7 @@
   // com a frente dele; Beltrão (saiu) continua fora. Antes (Bruno, 28/09/26) Will também ficava fora.
   // (André, 03/12/26) Will sai de novo: é Head/Estrategista, não tem mais frente de Social (Fabrício e Márcio assumiram) e aparecia no placar
   // geral como "equipe", sem Resultado e com Relacionamento 0 em todos os clientes. Mesma lista do api/colab.js e do Ranking.
-  const FORA_PLACAR = ['gabriel beltrao', 'gabriel beltrão', 'joao ribas', 'willian pereira', 'willian', 'will pereira', 'will']; // João Ribas saiu em 17/11/26
+  const FORA_PLACAR = ['gabriel beltrao', 'gabriel beltrão', 'joao ribas', 'romulo alcantra', 'romulo alcantara', 'willian pereira', 'willian', 'will pereira', 'will']; // João Ribas saiu em 17/11/26; Rômulo Alcantra (videomaker) saiu em dez/26
   const normNome = (n) => String(n || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
   const foraPlacar = (nome) => { const n = normNome(nome); return FORA_PLACAR.some((x) => n === normNome(x) || n.startsWith(normNome(x) + ' ')); };
   const semExcluidos = (lista) => lista.filter((p) => !foraPlacar(p.name || p.nome));
