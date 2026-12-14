@@ -170,10 +170,10 @@
   // antes da execução (novo cliente, briefing, estratégia, kickoff) e em paralisado, campanha parada não conta (André, 26/10/26)
   const SEM_CARGA_TRAFEGO = new Set(['novocliente', 'briefing', 'estrategia', 'kickoff', 'paralisado']);
   const semCampanha = (c) => !!(c.campanha && c.campanha.rodando === false) && !SEM_CARGA_TRAFEGO.has(stKeyOf(c));
-  // campanha parada: nos 7 primeiros dias de execução não pesa (carência); depois zera o tráfego (André, 21/10/26)
+  // campanha parada: nos 10 primeiros dias úteis de execução não pesa (carência, igual ao prazo de onboarding de Tráfego); depois zera o tráfego (André, 14/12/26)
   // olha a FRENTE de tráfego — desde 22/10 a nota do pilar é o Resultado (média com conteúdo), não só o tráfego
   const campCarencia = (c) => semCampanha(c) && c.healthScore?.pilares?.trafego?.frentes?.trafego?.nota !== 0;
-  const campEfeito = (c) => (campCarencia(c) ? 'em carência (7 dias) — tráfego fora do score' : 'tráfego zerado no score');
+  const campEfeito = (c) => (campCarencia(c) ? 'em carência (10 dias úteis) — tráfego fora do score' : 'tráfego zerado no score');
   // só quando o cliente recebeu e não respondeu — cliente novo que ainda não recebeu o 1º CSAT não conta (André, 07/12/26)
   const nuncaCSAT = (c) => !!c.metrics && !c.metrics.respostas && !!c.metrics.semResposta && stKeyOf(c) !== 'briefing';
   function maduroDe(c) {
@@ -746,7 +746,7 @@
     else if (diasSemResposta != null && diasSemResposta > 20) sin.push({ bad: true, txt: `Sem resposta de CSAT há ${diasSemResposta} dias` });
     if (temCalendario(c)) add(!posts.length, 'Nenhum post agendado daqui pra frente', 'Calendário com posts agendados');
     if (!c.temReportei) sin.push({ bad: true, txt: 'Sem Reportei Project ID no card — tráfego não é coletado' });
-    else if (semCampanha(c)) sin.push({ bad: true, txt: `Sem campanha rodando: ${c.campanha.nuncaColetado ? 'Reportei ligado, mas nenhum dado de anúncios chegou até hoje (conferir no Reportei se a conta de anúncios está conectada)' : 'nenhum investimento em anúncios na última semana'}${c.campanha.desde ? ` — último gasto na semana de ${fmtCurto(c.campanha.desde)}` : ''}. ${campCarencia(c) ? 'Cliente nos 7 primeiros dias de execução: o tráfego ainda não pesa no score.' : 'Passada a carência de 7 dias, o pilar de tráfego fica zerado até a campanha voltar.'}` });
+    else if (semCampanha(c)) sin.push({ bad: true, txt: `Sem campanha rodando: ${c.campanha.nuncaColetado ? 'Reportei ligado, mas nenhum dado de anúncios chegou até hoje (conferir no Reportei se a conta de anúncios está conectada)' : 'nenhum investimento em anúncios na última semana'}${c.campanha.desde ? ` — último gasto na semana de ${fmtCurto(c.campanha.desde)}` : ''}. ${campCarencia(c) ? 'Cliente nos 10 primeiros dias úteis de execução: o tráfego ainda não pesa no score.' : 'Passada a carência de 10 dias úteis, o pilar de tráfego fica zerado até a campanha voltar.'}` });
     else if (!c.hs) sin.push({ bad: true, txt: 'Reportei ligado, mas sem métrica de Meta na última semana (integração inativa, sem Meta Ads ou sem coleta ainda)' });
     return `<p class="eyebrow">Sinais do copo</p>
       <div class="sinais">${sin.map((x) => `<span class="sinal ${x.bad ? 'is-bad' : 'is-ok'}">${x.bad ? '⚠' : '✓'} ${esc(x.txt)}</span>`).join('')}</div>
@@ -1105,13 +1105,13 @@
   function porqueTrafego(c) {
     const p = c.healthScore && c.healthScore.pilares.trafego;
     const det = ((p && p.detalhe) || []).filter((f) => !f.frente);
-    const F = faixasTr(); const carencia = (state.data && state.data.regrasTrafego && state.data.regrasTrafego.carenciaDias) || 7;
+    const F = faixasTr(); const carencia = (state.data && state.data.regrasTrafego && state.data.regrasTrafego.carenciaDias) || 10;
     const out = [];
     for (const f of det) {
       if (f.rotulo === 'Campanha') {
         if (f.nota == null) continue; // em carência: fora do score
         if (c.campanha && c.campanha.nuncaColetado) out.push({ causa: 'nunca', titulo: 'Nenhum dado de anúncio chegou do Reportei', nota: 0, txt: `O Reportei está ligado no card, mas até hoje nenhum dado de anúncio chegou — a conta de anúncios provavelmente não está conectada no projeto do Reportei (ou o cliente nunca rodou campanha). Enquanto não chegar dado, o tráfego vale 0.` });
-        else out.push({ causa: 'parada', titulo: 'Sem campanha rodando', nota: 0, txt: `Nenhum investimento em anúncio na última semana${c.campanha && c.campanha.desde ? ` (último gasto registrado na semana de ${fmtCurto(c.campanha.desde)})` : ''}. Como o cliente já passou dos ${carencia} primeiros dias em execução, o tráfego vale 0 até a campanha voltar a rodar.` });
+        else out.push({ causa: 'parada', titulo: 'Sem campanha rodando', nota: 0, txt: `Nenhum investimento em anúncio na última semana${c.campanha && c.campanha.desde ? ` (último gasto registrado na semana de ${fmtCurto(c.campanha.desde)})` : ''}. Como o cliente já passou dos ${carencia} primeiros dias úteis em execução, o tráfego vale 0 até a campanha voltar a rodar.` });
         continue;
       }
       const ch = CHAVE_TR[f.rotulo]; const R = ch && F[ch];

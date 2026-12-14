@@ -93,7 +93,7 @@ const CF_HS_PERFIL = '3654cba5-58a0-4052-86f8-eaf8dd6e2aca';
 const CF_HS_INTERACAO = '04a2b14e-4863-481d-bb52-816996f34d75';
 const CF_HS_SITE = '5c86a6eb-6ea6-44b5-9227-cb7ea12952fc';
 const CF_HS_OBJETIVOS = '24cafbff-2f06-489e-af5c-bd9afc90cbab';
-const { calcularTodos, FAIXAS: HS_FAIXAS, CARENCIA_TRAFEGO_DIAS, carteiraPorFlag } = require('./_healthscore');
+const { calcularTodos, FAIXAS: HS_FAIXAS, CARENCIA_TRAFEGO_DIAS, diasUteisExec, carteiraPorFlag } = require('./_healthscore');
 const HS_VALIDADE_DIAS = 10; // métrica de tráfego mais velha que isso = campanha parada (coleta é semanal, segunda 9h30)
 const CF_DATA_SAIDA = 'b969da4a-8bae-4f4c-9f8b-2919620a98e0';
 const CF_TEAM = {
@@ -275,7 +275,7 @@ function shapeCliente(task) {
       if (!cfText(getCF(task, CF_REPORTEI_ID))) return null;
       const at = cfDate(getCF(task, CF_HS_ATUALIZADO));
       // Reportei ID preenchido e NUNCA coletado (sem integração Meta no Reportei, caso Mare Nostrum) = não está
-      // rodando anúncios (André, 21/10/26) — passada a carência de 7 dias em execução, zera o tráfego
+      // rodando anúncios (André, 21/10/26) — passada a carência de 10 dias úteis em execução, zera o tráfego
       if (!at) return { rodando: false, coletadoEm: null, desde: null, nuncaColetado: true };
       const n = (id) => { const v = cfNumber(getCF(task, id)); return v != null && v > 0; };
       const temMetrica = n(CF_HS_CPM) || n(CF_HS_ROAS) || n(CF_HS_CONVERSA) || n(CF_HS_LEAD) || n(CF_HS_PERFIL) || n(CF_HS_INTERACAO) || n(CF_HS_SITE);
@@ -610,7 +610,7 @@ async function calcular(req, res) {
       const late = abertas.filter(isLateT).length + concl.filter(conclForaT).length;
       return Math.floor(((total - late) / total) * 1000 + 1e-9) / 10; // trunca: 94,96% vira 94,9% (60), nunca sobe de faixa (auditoria 27/10)
     };
-    // campanha parada (André, 21/10/26): zera o tráfego depois de 7 dias em execução. Antes da execução (novo cliente,
+    // campanha parada (André, 21/10/26): zera o tráfego depois de 10 dias úteis em execução (14/12/26; antes 7 corridos). Antes da execução (novo cliente,
     // briefing, estratégia, kickoff) e em paralisado, campanha parada nunca conta — o tráfego fica fora (André, 26/10/26)
     const stKey = (c) => String(c.status || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, '');
     const SEM_CARGA_TRAFEGO = new Set(['novocliente', 'briefing', 'estrategia', 'kickoff', 'paralisado']);
@@ -655,7 +655,7 @@ async function calcular(req, res) {
       csat: c.metrics?.csatExato ?? c.metrics?.csat ?? null, nps: c.metrics?.npsExato ?? c.metrics?.nps ?? null, prodPct: prodDe(c.id),
       contato: c.contato?.vencido ? null : (c.contato?.nota ?? null),
       campanhaParada: !!(c.campanha && c.campanha.rodando === false) && !SEM_CARGA_TRAFEGO.has(stKey(c)),
-      diasExec: c.dataEntradaExec ? (Date.now() - c.dataEntradaExec) / 864e5 : null,
+      diasExec: diasUteisExec(c.dataEntradaExec),
     })));
     for (const c of clients) { c.healthScore = hsResultados[c.id] || null; c.tarefas30d = tarefasDe(c.id); }
 

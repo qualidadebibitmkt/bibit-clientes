@@ -23,7 +23,8 @@
 //    Conta abertas vencidas + concluídas fora do prazo nos últimos 30 dias (André, 20/10/26; cálculo em api/data.js).
 //  - Contato: nota 0–100 da análise semanal do grupo por IA (prompt em revisão pelo André).
 //  - Campanha PARADA (Reportei ligado e nenhum investimento na última semana) — André, 21/10/26:
-//      nos primeiros 7 dias de execução (carência pra campanha começar a rodar) o pilar fica
+//      nos primeiros 10 DIAS ÚTEIS de execução (carência pra campanha começar a rodar — mesmo prazo da tarefa
+//      "Publicação da Campanha" do onboarding de Tráfego; André, 14/12/26; antes eram 7 dias corridos) o pilar fica
 //      FORA do score (renormaliza); passada a carência, Tráfego = 0 (substitui a regra de 28/09,
 //      em que "sem campanha" nunca pesava). Sem Data de Entrada em Execução = carência vencida.
 //  - Score ≥90 verde · 70–89 amarelo · <70 vermelho (Bruno, 25/09/26; antes 80/50).
@@ -36,7 +37,21 @@
 //      A chave interna continua "trafego" (snapshots/painel); o rótulo é Resultado. Contato → Relacionamento (só rótulo).
 
 const PESOS = { trafego: 30, satisfacao: 25, produtividade: 20, contato: 25 };
-const CARENCIA_TRAFEGO_DIAS = 7; // dias em execução antes de "campanha parada" zerar o tráfego (André, 21/10/26)
+const CARENCIA_TRAFEGO_DIAS = 10; // dias ÚTEIS em execução antes de "campanha parada" zerar o tráfego — igual ao prazo da
+// "Publicação da Campanha" do onboarding de Tráfego (André, 14/12/26; de 21/10 a 14/12/26 eram 7 dias corridos)
+// Dias úteis (seg–sex, Brasília) desde a entrada em execução, na MESMA conta do prazo das tarefas de onboarding no Make
+// (sem feriados; entrada no fim de semana começa a contar na segunda). O dia da entrada é o dia 0.
+function diasUteisExec(entradaMs, agoraMs = Date.now()) {
+  if (!entradaMs) return null;
+  const BRT = 3 * 3600000; // Brasília = UTC-3
+  const dia = (ms) => Math.floor((ms - BRT) / 864e5); // nº do dia no calendário de Brasília
+  const dow = (d) => (((d + 4) % 7) + 7) % 7; // 0 = domingo (01/01/1970 foi quinta)
+  let ini = dia(entradaMs); const fim = dia(agoraMs);
+  while (dow(ini) === 0 || dow(ini) === 6) ini++; // entrou no fim de semana: conta a partir da segunda
+  let n = 0;
+  for (let d = ini + 1; d <= fim; d++) { const w = dow(d); if (w >= 1 && w <= 5) n++; }
+  return n;
+}
 // Calibração 04/09/26 (1ª rodada): com 1 pilar só, o score inflava (cliente sem
 // tráfego e sem CSAT ganhava verde por não ter tarefa atrasada). Abaixo de 2
 // pilares o score é "insuficiente" e a flag do Growth NÃO é sobrescrita.
@@ -101,8 +116,8 @@ function notaTrafego(tipo, hs, ctx) {
   if (!hs) {
     if (ctx && ctx.campanhaParada) {
       const emCarencia = ctx.diasExec != null && ctx.diasExec <= CARENCIA_TRAFEGO_DIAS;
-      if (emCarencia) return { nota: null, detalhe: [{ rotulo: 'Campanha', valor: null, nota: null, regua: `sem campanha rodando · carência de ${CARENCIA_TRAFEGO_DIAS} dias de execução (${Math.max(0, Math.floor(ctx.diasExec))}º dia) — não pesa no score` }] };
-      return { nota: 0, detalhe: [{ rotulo: 'Campanha', valor: null, nota: 0, regua: `sem campanha rodando após a carência de ${CARENCIA_TRAFEGO_DIAS} dias de execução — tráfego zerado` }] };
+      if (emCarencia) return { nota: null, detalhe: [{ rotulo: 'Campanha', valor: null, nota: null, regua: `sem campanha rodando · carência de ${CARENCIA_TRAFEGO_DIAS} dias úteis de execução (${Math.max(0, Math.floor(ctx.diasExec))}º dia útil) — não pesa no score` }] };
+      return { nota: 0, detalhe: [{ rotulo: 'Campanha', valor: null, nota: 0, regua: `sem campanha rodando após a carência de ${CARENCIA_TRAFEGO_DIAS} dias úteis de execução — tráfego zerado` }] };
     }
     return { nota: null, detalhe: [] };
   }
@@ -230,7 +245,7 @@ function notaResultado(tr, conteudo) {
 
 // Calcula o health score de todos os clientes de uma vez.
 // entrada: [{ id, tipoRelatorio, hs:{cpm,roas,custoConversa,custoLead}, csat, nps, prodPct, contato,
-//             campanhaParada (bool), diasExec (dias desde a entrada em execução; null = desconhecido) }]
+//             campanhaParada (bool), diasExec (dias ÚTEIS desde a entrada em execução — diasUteisExec; null = desconhecido) }]
 function calcularTodos(clientes) {
   const out = {};
   for (const c of clientes) {
@@ -356,4 +371,4 @@ function carteiraPorFlag(clients) {
   };
 }
 
-module.exports = { calcularTodos, notaFaixa, notaResultado, PESOS, FAIXAS, FLAG_FAIXAS, flagDoScore, CARENCIA_TRAFEGO_DIAS, FRENTES_CONTEUDO, META_FLAGS, STATUS_CARTEIRA, STATUS_ONBOARDING, mrrDaCarteira, carteiraPorFlag, mediaPonderada, pctFlag, fatias100, flagEfetiva };
+module.exports = { calcularTodos, notaFaixa, notaResultado, PESOS, FAIXAS, FLAG_FAIXAS, flagDoScore, CARENCIA_TRAFEGO_DIAS, diasUteisExec, FRENTES_CONTEUDO, META_FLAGS, STATUS_CARTEIRA, STATUS_ONBOARDING, mrrDaCarteira, carteiraPorFlag, mediaPonderada, pctFlag, fatias100, flagEfetiva };
