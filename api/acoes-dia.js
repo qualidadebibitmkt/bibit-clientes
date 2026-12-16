@@ -11,6 +11,9 @@
 //
 // Item (gravado pela tarefa): { cliente, pessoas: ["Daniel"] | [] (= equipe toda), tipo, fato, acao, quando, urgente }
 //   tipo: sem_resposta | pedido | promessa | alerta | parado | comunicacao
+// Grupo "Bibit · Operação - Tático": vai em TODA resposta de ?texto=1 (inclusive quando a conferência não rodou),
+// senão o Make falha com "Phone is empty" e nem o aviso de falha chega (16/12/26).
+const GRUPO_TATICO = '120363431943083367-group';
 
 const data = require('./data');
 const wa = require('./_wa');
@@ -196,7 +199,7 @@ function montarTatico(reg, porPessoa, semDono) {
 
 async function texto(req, res, dia) {
   const reg = await lerRegistro(dia);
-  if (!reg) { res.status(200).json({ data: dia, vazio: true, semRegistro: true, pessoas: [], tatico: { mensagem: `🤖 *Ações do dia · Grupos de clientes* — ${diaSemana(dia)}\n⚠️ A conferência de hoje não rodou (sem registro no painel).` } }); return; }
+  if (!reg) { res.status(200).json({ data: dia, vazio: true, semRegistro: true, pessoas: [], tatico: { mensagem: `🤖 *Ações do dia · Grupos de clientes* — ${diaSemana(dia)}\n⚠️ A conferência de hoje não rodou (sem registro no painel).`, grupo: GRUPO_TATICO } }); return; }
 
   const painel = await lerData(req);
   const clientes = painel.clients.filter((c) => c.waGrupo && ATIVOS.includes(stKey(c)));
@@ -226,7 +229,7 @@ async function texto(req, res, dia) {
   }).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
   const tatico = montarTatico(reg, porPessoa, semDono.filter((i) => !i._donos.length));
   res.setHeader('Cache-Control', 'no-store');
-  res.status(200).json({ data: reg.data, vazio: !reg.itens.length, gruposAnalisados: reg.gruposAnalisados, pessoas, tatico: { mensagem: tatico, grupo: '120363431943083367-group' } });
+  res.status(200).json({ data: reg.data, vazio: !reg.itens.length, gruposAnalisados: reg.gruposAnalisados, pessoas, tatico: { mensagem: tatico, grupo: GRUPO_TATICO } });
 }
 
 module.exports = async (req, res) => {
