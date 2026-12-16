@@ -1304,7 +1304,7 @@
   // com a frente dele; Beltrão (saiu) continua fora. Antes (Bruno, 28/09/26) Will também ficava fora.
   // (André, 03/12/26) Will sai de novo: é Head/Estrategista, não tem mais frente de Social (Fabrício e Márcio assumiram) e aparecia no placar
   // geral como "equipe", sem Resultado e com Relacionamento 0 em todos os clientes. Mesma lista do api/colab.js e do Ranking.
-  const FORA_PLACAR = ['gabriel beltrao', 'gabriel beltrão', 'joao ribas', 'romulo alcantra', 'romulo alcantara', 'willian pereira', 'willian', 'will pereira', 'will']; // João Ribas saiu em 17/11/26; Rômulo Alcantra (videomaker) saiu em dez/26
+  const FORA_PLACAR = ['gabriel beltrao', 'gabriel beltrão', 'joao ribas', 'romulo alcantra', 'romulo alcantara', 'willian pereira', 'willian', 'will pereira', 'will', 'emmanuel']; // João Ribas saiu em 17/11/26; Rômulo Alcantra (videomaker) saiu em dez/26; Emmanuel é SDR (comercial), fora do Health Score (André, 16/12/26)
   const normNome = (n) => String(n || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
   const foraPlacar = (nome) => { const n = normNome(nome); return FORA_PLACAR.some((x) => n === normNome(x) || n.startsWith(normNome(x) + ' ')); };
   const semExcluidos = (lista) => lista.filter((p) => !foraPlacar(p.name || p.nome));
