@@ -8,6 +8,8 @@
 // POST /api/acoes-dia?t=<token>  { data, itens[] }  → grava os itens do dia (Redis wa:acoes:<data>, 60 dias)
 // GET  /api/acoes-dia?t=<token>&texto=1[&data=…]    → { pessoas:[{nome, whatsapp, mensagem}], tatico:{mensagem} } pro Make
 // GET  /api/acoes-dia?t=<token>[&data=…]            → o registro bruto do dia
+// POST /api/acoes-dia?t=<token>  { resolver:[{cliente,pessoas,tipo,ate}] } → marca item como JÁ RESOLVIDO (André, 17/12/26):
+//      sai do registro do dia e a conferência não volta a gravá-lo até a data `ate` (Redis wa:acoes:resolvidos)
 //
 // Item (gravado pela tarefa): { cliente, pessoas: ["Daniel"] | [] (= equipe toda), tipo, fato, acao, quando, urgente }
 //   tipo: sem_resposta | pedido | promessa | alerta | parado | comunicacao
@@ -78,11 +80,60 @@ function diasUteis(a, b) {
   return n;
 }
 
+// ---------- itens JÁ RESOLVIDOS (André, 17/12/26) ----------
+// A conferência relê 4 dias de conversa e não enxerga o que foi resolvido fora do texto (mensagem apagada pra todos,
+// acerto por ligação) — o mesmo item voltava todo dia pro colaborador. Quem marca "resolvido" tira o item do dia e
+// impede que ele seja gravado de novo até `ate` (padrão: 4 dias, o tamanho da janela de conversa).
+const CHAVE_RESOLVIDOS = 'wa:acoes:resolvidos';
+const DIAS_RESOLVIDO = 4;
+const somaDias = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+async function lerResolvidos(hoje = hojeBRT()) {
+  let lista = [];
+  try { lista = JSON.parse((await wa.redis(['GET', CHAVE_RESOLVIDOS])) || '[]'); } catch { lista = []; }
+  return (Array.isArray(lista) ? lista : []).filter((r) => r && r.cliente && r.ate >= hoje);
+}
+const mesmoCliente = (a, b) => { const x = norm(a), y = norm(b); return !!x && !!y && (x === y || x.includes(y) || y.includes(x)); };
+// item bate com um "resolvido" quando é do mesmo cliente, do mesmo tipo e de alguma das mesmas pessoas
+// (resolvido sem pessoa vale pra qualquer um; item pra equipe toda só some com resolvido sem pessoa)
+function resolvido(item, lista) {
+  return lista.some((r) => mesmoCliente(item.cliente, r.cliente) && (!r.tipo || r.tipo === item.tipo)
+    && (!r.pessoas || !r.pessoas.length || (item.pessoas || []).some((p) => r.pessoas.some((q) => primeiro(q) === primeiro(p)))));
+}
+async function resolver(req, res, body) {
+  const hoje = hojeBRT();
+  const dia = /^\d{4}-\d{2}-\d{2}$/.test(String(body.data || '')) ? body.data : hoje;
+  const novos = body.resolver.map((r) => ({
+    cliente: String(r.cliente || '').slice(0, 80),
+    pessoas: Array.isArray(r.pessoas) ? r.pessoas.map((p) => String(p).slice(0, 40)) : [],
+    tipo: ICONE[r.tipo] ? r.tipo : '',
+    ate: /^\d{4}-\d{2}-\d{2}$/.test(String(r.ate || '')) ? r.ate : somaDias(hoje, DIAS_RESOLVIDO),
+    motivo: String(r.motivo || '').slice(0, 200),
+    criadoEm: Date.now(),
+  })).filter((r) => r.cliente);
+  if (!novos.length) { res.status(400).json({ error: 'resolver vazio: esperado { resolver: [{ cliente, pessoas, tipo, ate }] }' }); return; }
+  const lista = (await lerResolvidos(hoje)).concat(novos);
+  const cmds = [['SET', CHAVE_RESOLVIDOS, JSON.stringify(lista)], ['EXPIRE', CHAVE_RESOLVIDOS, String(TTL_DIAS * 86400)]];
+  const reg = await lerRegistro(dia);
+  let retirados = [];
+  if (reg && Array.isArray(reg.itens)) {
+    retirados = reg.itens.filter((i) => resolvido(i, novos));
+    if (retirados.length) {
+      reg.itens = reg.itens.filter((i) => !resolvido(i, novos));
+      cmds.push(['SET', 'wa:acoes:' + dia, JSON.stringify(reg)], ['EXPIRE', 'wa:acoes:' + dia, String(TTL_DIAS * 86400)]);
+    }
+  }
+  await wa.redisPipeline(cmds);
+  res.status(200).json({ ok: true, data: dia, semRegistro: !reg, resolvidosAtivos: lista.length,
+    retirados: retirados.map((i) => ({ cliente: i.cliente, pessoas: i.pessoas, tipo: i.tipo, fato: i.fato })),
+    restantes: reg ? reg.itens.map((i) => ({ cliente: i.cliente, pessoas: i.pessoas, tipo: i.tipo })) : [] });
+}
+
 // ---------- INSUMO pra tarefa agendada ----------
 async function insumo(req, res) {
   const agora = Date.now(); const ini = inicioJanela(agora);
   const painel = await lerData(req);
   const clientes = painel.clients.filter((c) => c.waGrupo && ATIVOS.includes(stKey(c)));
+  const jaResolvidos = await lerResolvidos();
   const out = [];
   for (const c of clientes) {
     const grupo = wa.normGrupo(c.waGrupo);
@@ -114,6 +165,8 @@ async function insumo(req, res) {
       ultimaMsgCliente: ultimaCliente ? fmtHora(ultimaCliente.t) : null,
       clienteAguardando: met.grupo.pendentes || met.grupo.semResposta ? true : false,
       transcricao: linhas.join('\n'),
+      // já marcado como resolvido por alguém: NÃO gerar item de novo pra essa pessoa/tipo (o painel também barra na gravação)
+      ...(jaResolvidos.some((r) => mesmoCliente(c.name, r.cliente)) ? { jaResolvido: jaResolvidos.filter((r) => mesmoCliente(c.name, r.cliente)).map((r) => ({ pessoas: r.pessoas, tipo: r.tipo || 'qualquer', ate: r.ate, motivo: r.motivo })) } : {}),
     });
   }
   res.setHeader('Cache-Control', 'no-store');
@@ -124,9 +177,10 @@ async function insumo(req, res) {
 async function gravar(req, res) {
   let body = req.body;
   if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = null; } }
+  if (body && Array.isArray(body.resolver) && !Array.isArray(body.itens)) return resolver(req, res, body);
   if (!body || !Array.isArray(body.itens)) { res.status(400).json({ error: 'corpo inválido: esperado { data, itens: [] }' }); return; }
   const dia = /^\d{4}-\d{2}-\d{2}$/.test(String(body.data || '')) ? body.data : hojeBRT();
-  const itens = body.itens.map((i) => ({
+  let itens = body.itens.map((i) => ({
     cliente: String(i.cliente || '').slice(0, 80),
     pessoas: Array.isArray(i.pessoas) ? i.pessoas.map((p) => String(p).slice(0, 40)) : [],
     tipo: ICONE[i.tipo] ? i.tipo : 'pedido',
@@ -135,9 +189,12 @@ async function gravar(req, res) {
     quando: String(i.quando || '').slice(0, 40),
     urgente: !!i.urgente,
   })).filter((i) => i.cliente && (i.fato || i.acao));
+  const lidos = itens.length;
+  const jaRes = await lerResolvidos(dia);
+  if (jaRes.length) itens = itens.filter((i) => !resolvido(i, jaRes));
   const reg = { data: dia, gravadoEm: Date.now(), gruposAnalisados: Number(body.gruposAnalisados) || null, janela: body.janela || null, obs: String(body.obs || '').slice(0, 500), itens };
   await wa.redisPipeline([['SET', 'wa:acoes:' + dia, JSON.stringify(reg)], ['EXPIRE', 'wa:acoes:' + dia, String(TTL_DIAS * 86400)], ['SET', 'wa:acoes:last', dia]]);
-  res.status(200).json({ ok: true, data: dia, itens: itens.length });
+  res.status(200).json({ ok: true, data: dia, itens: itens.length, barradosPorJaResolvido: lidos - itens.length });
 }
 
 async function lerRegistro(dia) {
