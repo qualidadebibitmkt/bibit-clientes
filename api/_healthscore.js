@@ -280,11 +280,11 @@ function calcularTodos(clientes) {
 //    contado em `semValor` pra aparecer como pendência de cadastro.
 const META_FLAGS = { green: 70, yellow: 20, red: 10 }; // meta de distribuição (Bruno, 25/09/26) — desde 28/10/26 sobre a receita
 const STATUS_CARTEIRA = ['execucao', 'atrasado', 'encerramento'];
-// MRR com onboarding (André, 24/11/26): novo cliente, briefing, estratégia e kickoff entram no MRR EXIBIDO da carteira, desde
+// MRR com onboarding (André, 24/11/26): novo cliente, briefing, alma da marca, campanha estratégica e kickoff entram no MRR EXIBIDO da carteira, desde
 // o dia em que o card entra na Growth (o card nasce em "novo cliente", então o status atual já diz isso). É SÓ o número do MRR:
 // a base das flags, a meta 70/20/10, a média ponderada, o Ranking e o caminho até Green seguem sobre STATUS_CARTEIRA — cliente em
 // onboarding ainda não tem score, e somá-lo à base derrubaria o % em Green sem ninguém ter piorado.
-const STATUS_ONBOARDING = ['novocliente', 'briefing', 'estrategia', 'kickoff'];
+const STATUS_ONBOARDING = ['novocliente', 'briefing', 'almadamarca', 'estrategia', 'campanhaestrategica', 'kickoff'];
 function mrrDaCarteira(clients) {
   const rec = (arr) => Math.round(arr.reduce((a, c) => a + (c.mensalidade > 0 ? c.mensalidade : 0), 0) * 100) / 100;
   const exec = clients.filter((c) => STATUS_CARTEIRA.includes(stKeyDe(c.status)));

@@ -613,7 +613,7 @@ async function calcular(req, res) {
     // campanha parada (André, 21/10/26): zera o tráfego depois de 10 dias úteis em execução (14/12/26; antes 7 corridos). Antes da execução (novo cliente,
     // briefing, estratégia, kickoff) e em paralisado, campanha parada nunca conta — o tráfego fica fora (André, 26/10/26)
     const stKey = (c) => String(c.status || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, '');
-    const SEM_CARGA_TRAFEGO = new Set(['novocliente', 'briefing', 'estrategia', 'kickoff', 'paralisado']);
+    const SEM_CARGA_TRAFEGO = new Set(['novocliente', 'briefing', 'almadamarca', 'estrategia', 'campanhaestrategica', 'kickoff', 'paralisado']);
     const tarefasDe = (cid) => { const ts = tasks.filter((t) => t.clienteId === cid); return { abertas: ts.filter(isOpenT).length, concluidas30d: ts.filter(concluidaT).length, semPrazo: ts.filter((t) => isOpenT(t) && !t.dueDate).length }; };
     // Resultado (André, 22/10/26): performance de conteúdo por área (IQC) entra no pilar junto com o tráfego.
     // Métricas por post vivem no Redis; se o Redis não responder, o pilar segue só com tráfego.
